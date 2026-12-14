@@ -13,16 +13,23 @@
 #include <QSaveFile>
 #include <QDateTime>
 #include <QGuiApplication>
+#include <QImageReader>
 #include <QMap>
+#include <QPointer>
 #include <QSet>
 #include <QtConcurrent>
 #include <QRect>
 #include <QScreen>
 #include <QStandardPaths>
+#include <QTransform>
+#include <QUuid>
+#include <QWindow>
 #include <algorithm>
 #include <random>
 #include "MediaMetadataReader.h"
 #include "EmailDraftBuilder.h"
+#include "WinShareHelper.h"
+#include "cache/WinImageDecoder.h"
 
 #ifdef Q_OS_WIN
 #ifndef NOMINMAX
@@ -1720,6 +1727,207 @@ void AppController::emailItems(const QVariantList& items) {
         ? QString("Opened email draft (%1 items, resized to %2 MB)").arg(res.itemCount).arg(mb, 0, 'f', 1)
         : QString("Opened email draft (%1 items, %2 MB)").arg(res.itemCount).arg(mb, 0, 'f', 1);
     emit statusTextChanged();
+}
+
+namespace {
+
+struct ShareSourceItem {
+    QString fullPath;
+    QString filename;
+    int mediaType = 0;
+    int rotation = 0;
+    QString editStackJson;
+};
+
+MediaEditParams parseShareEditParams(const QString& editJson, int rotation) {
+    MediaEditParams p;
+    p.rotation = ((rotation % 360) + 360) % 360;
+    if (editJson.isEmpty()) return p;
+
+    QJsonParseError err;
+    const QJsonDocument doc = QJsonDocument::fromJson(editJson.toUtf8(), &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject()) return p;
+
+    const QJsonObject obj = doc.object();
+    p.brightness = obj.value(QStringLiteral("brightness")).toDouble(0.0);
+    p.contrast = obj.value(QStringLiteral("contrast")).toDouble(1.0);
+    p.fillLight = obj.value(QStringLiteral("fillLight")).toDouble(0.0);
+    p.warmth = obj.value(QStringLiteral("warmth")).toDouble(0.0);
+    p.autoContrast = obj.value(QStringLiteral("autoContrast")).toBool(false);
+    p.autoColor = obj.value(QStringLiteral("autoColor")).toBool(false);
+    p.grayscale = obj.value(QStringLiteral("grayscale")).toBool(false);
+    return p;
+}
+
+QImage flattenForJpeg(const QImage& img) {
+    if (img.isNull()) return {};
+    if (img.hasAlphaChannel()) {
+        QImage src = (img.format() == QImage::Format_ARGB32) ? img : img.convertToFormat(QImage::Format_ARGB32);
+        QImage flat(src.size(), QImage::Format_RGB32);
+        flat.fill(Qt::white);
+        for (int y = 0; y < src.height(); ++y) {
+            const QRgb* s = reinterpret_cast<const QRgb*>(src.constScanLine(y));
+            QRgb* d = reinterpret_cast<QRgb*>(flat.scanLine(y));
+            for (int x = 0; x < src.width(); ++x) {
+                const int a = qAlpha(s[x]);
+                const int inv = 255 - a;
+                d[x] = qRgb((qRed(s[x]) * a + 255 * inv) / 255,
+                            (qGreen(s[x]) * a + 255 * inv) / 255,
+                            (qBlue(s[x]) * a + 255 * inv) / 255);
+            }
+        }
+        return flat;
+    }
+    return (img.format() == QImage::Format_RGB32) ? img : img.convertToFormat(QImage::Format_RGB32);
+}
+
+void cleanupOldShareTempDirs(const QString& rootShareDir) {
+    QDir root(rootShareDir);
+    if (!root.exists()) return;
+    const QDateTime cutoff = QDateTime::currentDateTimeUtc().addSecs(-24 * 3600);
+    const auto entries = root.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const QFileInfo& entry : entries) {
+        if (entry.lastModified().toUTC() < cutoff) {
+            QDir(entry.absoluteFilePath()).removeRecursively();
+        }
+    }
+}
+
+} // namespace
+
+void AppController::shareItem(const QVariantMap& item) {
+    if (item.isEmpty()) return;
+    shareItems(QVariantList{item});
+}
+
+void AppController::shareItems(const QVariantList& items) {
+    if (items.isEmpty()) return;
+
+    QVector<ShareSourceItem> sources;
+    sources.reserve(items.size());
+    for (const QVariant& v : items) {
+        const QVariantMap m = v.toMap();
+        const QString fullPath = m.value(QStringLiteral("fullPath")).toString();
+        if (fullPath.isEmpty()) continue;
+
+        ShareSourceItem src;
+        src.fullPath = fullPath;
+        src.filename = m.value(QStringLiteral("filename")).toString();
+        if (src.filename.isEmpty()) src.filename = QFileInfo(fullPath).fileName();
+        src.mediaType = m.value(QStringLiteral("mediaType"), 0).toInt();
+        src.rotation = m.value(QStringLiteral("rotation"), 0).toInt();
+        src.editStackJson = m.value(QStringLiteral("editStackJson")).toString();
+        sources.push_back(src);
+    }
+    if (sources.isEmpty()) return;
+
+    QWindow* activeWin = QGuiApplication::focusWindow();
+    if (!activeWin) {
+        for (QWindow* w : QGuiApplication::topLevelWindows()) {
+            if (w && w->isVisible()) {
+                activeWin = w;
+                break;
+            }
+        }
+    }
+    const quintptr hwnd = activeWin ? static_cast<quintptr>(activeWin->winId()) : 0;
+
+    m_statusText = sources.size() == 1
+        ? tr("Preparing %1 for sharing...").arg(sources.first().filename)
+        : tr("Preparing %1 items for sharing...").arg(sources.size());
+    emit statusTextChanged();
+
+    MediaImageProvider* mediaProvider = m_mediaProvider;
+    QPointer<AppController> self(this);
+
+    (void)QtConcurrent::run([self, sources, hwnd, mediaProvider]() {
+        const QString shareRoot = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
+            + QStringLiteral("/Picasa4EvaShare");
+        cleanupOldShareTempDirs(shareRoot);
+
+        const QString sessionDir = shareRoot + QStringLiteral("/")
+            + QUuid::createUuid().toString(QUuid::Id128).left(12);
+        QDir().mkpath(sessionDir);
+
+        QStringList preparedPaths;
+        preparedPaths.reserve(sources.size());
+        QSet<QString> usedNames;
+        int convertedJpegs = 0;
+
+        for (const ShareSourceItem& src : sources) {
+            if (src.mediaType == 0) {
+                const MediaEditParams params = parseShareEditParams(src.editStackJson, src.rotation);
+                QImage img;
+                if (mediaProvider) {
+                    img = mediaProvider->renderImage(src.fullPath, params);
+                }
+                if (img.isNull()) {
+                    QImageReader reader(src.fullPath);
+                    reader.setAutoTransform(true);
+                    img = reader.read();
+                    if (img.isNull()) {
+                        img = WinImageDecoder::loadWicImage(src.fullPath);
+                    }
+                    if (!img.isNull() && params.rotation != 0) {
+                        img = img.transformed(QTransform().rotate(params.rotation), Qt::SmoothTransformation);
+                    }
+                }
+                if (img.isNull()) continue;
+
+                const QImage rgb = flattenForJpeg(img);
+                QString baseName = QFileInfo(src.filename).completeBaseName();
+                if (baseName.isEmpty()) baseName = QStringLiteral("photo");
+
+                QString candidate = baseName + QStringLiteral(".jpg");
+                int suffix = 2;
+                while (usedNames.contains(candidate.toLower())) {
+                    candidate = QStringLiteral("%1_%2.jpg").arg(baseName).arg(suffix++);
+                }
+                usedNames.insert(candidate.toLower());
+
+                const QString outPath = sessionDir + QStringLiteral("/") + candidate;
+                if (rgb.save(outPath, "JPEG", 92)) {
+                    preparedPaths.push_back(outPath);
+                    ++convertedJpegs;
+                }
+            } else {
+                if (QFileInfo::exists(src.fullPath)) {
+                    preparedPaths.push_back(src.fullPath);
+                }
+            }
+        }
+
+        const QString shareTitle = (preparedPaths.size() == 1)
+            ? QFileInfo(preparedPaths.first()).fileName()
+            : tr("%1 items from Picasa 4 (ever)").arg(preparedPaths.size());
+
+        QMetaObject::invokeMethod(qApp, [self, hwnd, preparedPaths, shareTitle, convertedJpegs]() {
+            if (!self) return;
+            if (preparedPaths.isEmpty()) {
+                self->m_statusText = tr("Failed to prepare media for sharing");
+                emit self->statusTextChanged();
+                return;
+            }
+
+#ifdef Q_OS_WIN
+            QString err;
+            if (WinShareHelper::showShareUi(hwnd, preparedPaths, shareTitle, &err)) {
+                self->m_statusText = (convertedJpegs > 0)
+                    ? tr("Sharing %1 item(s) as JPEG").arg(preparedPaths.size())
+                    : tr("Sharing %1 item(s)").arg(preparedPaths.size());
+                emit self->statusTextChanged();
+            } else {
+                self->locateOnDisk(preparedPaths.first());
+                self->m_statusText = tr("Windows Share unavailable (%1) — opened converted JPEG folder").arg(err);
+                emit self->statusTextChanged();
+            }
+#else
+            self->locateOnDisk(preparedPaths.first());
+            self->m_statusText = tr("Prepared %1 JPEG(s) for sharing").arg(preparedPaths.size());
+            emit self->statusTextChanged();
+#endif
+        }, Qt::QueuedConnection);
+    });
 }
 
 void AppController::addToTray(const QVariantMap& mediaItem) {

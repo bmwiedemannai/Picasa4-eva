@@ -193,6 +193,8 @@ public:
     Q_INVOKABLE void exportItemsToFolder(const QVariantList& items, const QUrl& destFolderUrl);
     Q_INVOKABLE void emailSelection();
     Q_INVOKABLE void emailItems(const QVariantList& items);
+    Q_INVOKABLE void shareItem(const QVariantMap& item);
+    Q_INVOKABLE void shareItems(const QVariantList& items);
     Q_INVOKABLE QVariantMap getMediaMetadata(const QString& fullPath, int mediaType);
 
     // Selection Tray

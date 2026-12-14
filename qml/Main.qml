@@ -5014,6 +5014,15 @@ ApplicationWindow {
             }
         }
         MenuSeparator {}
+        MenuItem {
+            text: (window.selectedItemsList.length > 1 && contextMenu.targetItem && window.selectedIds[contextMenu.targetItem.id])
+                  ? (qsTr("Share (") + window.selectedItemsList.length + ")...")
+                  : qsTr("Share...")
+            onTriggered: {
+                var items = contextMenu.activeSelectionItems()
+                if (items.length > 0) appController.shareItems(items)
+            }
+        }
         MenuItem { text: qsTr("Locate on Disk"); onTriggered: if (contextMenu.targetItem) appController.locateOnDisk(contextMenu.targetItem.fullPath) }
         MenuItem {
             text: (window.selectedItemsList.length > 1 && contextMenu.targetItem && window.selectedIds[contextMenu.targetItem.id])

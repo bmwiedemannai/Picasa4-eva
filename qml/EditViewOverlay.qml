@@ -587,6 +587,23 @@ Rectangle {
                     onClicked: if (root.currentItem) appController.toggleInTray(root.currentItem)
                 }
 
+                StyledButton {
+                    text: qsTr("↗ Share")
+                    enabled: root.currentItem !== null
+                    ToolTip.visible: hovered
+                    ToolTip.text: root.isVideo
+                                  ? qsTr("Share video using Windows Share")
+                                  : qsTr("Convert image to JPEG and share using Windows Share")
+                    onClicked: {
+                        if (!root.currentItem) return
+                        var sharePayload = Object.assign({}, root.currentItem, {
+                            rotation: root.userRotation,
+                            editStackJson: JSON.stringify(root.buildEditState())
+                        })
+                        appController.shareItem(sharePayload)
+                    }
+                }
+
                 Item { Layout.fillWidth: true }
 
                 ToolButton {

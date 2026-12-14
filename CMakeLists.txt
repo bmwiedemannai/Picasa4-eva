@@ -45,6 +45,8 @@ qt_add_executable(Picasa4-eva
     src/core/MediaMetadataReader.cpp
     src/core/EmailDraftBuilder.h
     src/core/EmailDraftBuilder.cpp
+    src/core/WinShareHelper.h
+    src/core/WinShareHelper.cpp
     src/core/AndroidMtpImporter.h
     src/core/AndroidMtpImporter.cpp
     src/core/HtmlGalleryExporter.h
@@ -118,6 +120,7 @@ if(WIN32)
         gdi32
         windowscodecs
         portabledeviceguids
+        windowsapp
     )
 endif()
 
