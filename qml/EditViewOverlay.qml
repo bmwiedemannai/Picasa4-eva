@@ -570,6 +570,23 @@ Rectangle {
                     }
                 }
 
+                StyledButton {
+                    readonly property bool inTray: {
+                        if (!root.currentItem) return false
+                        var tray = appController.selectionTray
+                        for (var i = 0; i < tray.length; i++) {
+                            if (tray[i].id === root.currentItem.id) return true
+                        }
+                        return false
+                    }
+                    text: inTray ? qsTr("✓ In Tray") : qsTr("Add to Tray")
+                    variant: inTray ? "primary" : "secondary"
+                    enabled: root.currentItem !== null
+                    ToolTip.visible: hovered
+                    ToolTip.text: inTray ? qsTr("Remove current item from Selection Tray") : qsTr("Add current item to Selection Tray")
+                    onClicked: if (root.currentItem) appController.toggleInTray(root.currentItem)
+                }
+
                 Item { Layout.fillWidth: true }
 
                 ToolButton {
