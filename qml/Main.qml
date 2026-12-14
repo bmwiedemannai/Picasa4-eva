@@ -5294,7 +5294,7 @@ ApplicationWindow {
         id: trayHoverCallout
         parent: window.contentItem
         z: 9999
-        visible: activeItem !== null && !editOverlay.visible
+        visible: activeItem !== null
         width: 248
         height: calloutArrow.height + calloutCard.implicitHeight
 
