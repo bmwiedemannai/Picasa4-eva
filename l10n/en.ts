@@ -1565,12 +1565,12 @@
     <message>
         <location filename="../qml/Main.qml" line="4584" />
         <source>Add to Selection (</source>
-        <translation>Add to Selection (</translation>
+        <translation>Add to Selection Tray (</translation>
     </message>
     <message>
         <location filename="../qml/Main.qml" line="4584" />
         <source>Add to Selection</source>
-        <translation>Add to Selection</translation>
+        <translation>Add to Selection Tray</translation>
     </message>
     <message>
         <location filename="../qml/Main.qml" line="4594" />
