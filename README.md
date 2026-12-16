@@ -52,11 +52,9 @@ An unapologetically fast, local-first, cross-platform photo & video library mana
 ---
 
 ## What It Doesn't Replicate (Yet) / Roadmap
-- **Non-destructive image edits** (like *I'm Feeling Lucky*, colour/contrast tweaks, etc. persisted across exports/apps)
-- **Rotations** (persisting/applying lossless EXIF/file rotations)
+- **Non-destructive image edits** (like *I'm Feeling Lucky*, colour/contrast tweaks, etc. persisted across exports/apps). These may come in a future version, but most people do filtering in Instagram and other garbage social media apps, so the need to do this within the app itself in 2026 isn't so important.
 - **`.picasa.ini` files** (reading/writing classic Picasa sidecar metadata files)
-
-These may come in a future version, but most people do filtering in Instagram and other garbage social media apps, so the need to do this within the app itself in 2026 isn't so important.
+- Other functionality like making movies, burning CDs. Times have moved on. This app isn't aiming to be a 1:1 copy or reverse engineering of Picasa 3, but capture the "spirit" of what made Picasa3 great (the smoothness!).
 
 ---
 
