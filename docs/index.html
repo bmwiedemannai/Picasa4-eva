@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Picasa 4 (ever) — Official Free Local-First Photo &amp; Video Manager</title>
+  <meta name="description" content="Official home of Picasa 4 (ever) (Picasa4-eva) — an unapologetically fast, local-first, cross-platform C++20 & Qt 6 photo and video library manager. Free, open source, and downloaded only from GitHub." />
+  <meta property="og:title" content="Picasa 4 (ever) — Fast, Local-First Photo & Video Manager" />
+  <meta property="og:description" content="Because Google killed Picasa 3 in 2016 and we're still not over it. Built from scratch in C++20, Qt 6, and SQLite." />
+  <meta property="og:type" content="website" />
+  <link rel="icon" type="image/png" href="assets/logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+  <!-- Official Anti-Scam Verification Bar -->
+  <div class="official-bar" role="region" aria-label="Official Source Notice">
+    <div class="official-bar-inner">
+      <span class="official-bar-badge">✓ Official Project Page</span>
+      <span>Picasa 4 (ever) is 100% free &amp; open source. Only download official releases from</span>
+      <a href="https://github.com/mrcodetastic/Picasa4-eva/releases" target="_blank" rel="noopener noreferrer">github.com/mrcodetastic/Picasa4-eva</a>
+    </div>
+  </div>
+
+  <!-- Sticky Navigation -->
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="#top" class="brand" id="nav-brand">
+        <img src="assets/logo.png" alt="Picasa 4 (ever) icon" class="brand-logo" />
+        <span>Picasa 4 (ever)</span>
+        <span class="brand-tag">v1.7.0</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary Navigation">
+        <a href="#screenshots">Screenshots</a>
+        <a href="#features">Features</a>
+        <a href="#download">Download</a>
+        <a href="#verify">Avoid Fake Sites</a>
+      </nav>
+
+      <div class="header-actions">
+        <a href="https://github.com/mrcodetastic/Picasa4-eva" target="_blank" rel="noopener noreferrer" class="btn btn-secondary" id="nav-github-btn">
+          GitHub
+        </a>
+        <a href="https://github.com/mrcodetastic/Picasa4-eva/releases/latest" target="_blank" rel="noopener noreferrer" class="btn btn-primary" id="nav-download-btn">
+          Download Free
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero + Interactive App Screenshot Showcase -->
+    <section class="hero" id="screenshots">
+      <div class="container">
+        <div class="hero-header">
+          <h1>Your 6&nbsp;TB Photo Library, Instant Again.</h1>
+          <p class="hero-subtitle">
+            <strong>Picasa 4 (ever)</strong> is a clean-room, local-first photo &amp; video manager built with
+            C++20, Qt&nbsp;6, and SQLite. Because Google killed Picasa&nbsp;3 in 2016 and we're still not over it.
+          </p>
+          <div class="hero-cta-group">
+            <a href="https://github.com/mrcodetastic/Picasa4-eva/releases/latest" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-lg" id="hero-download-btn">
+              Download v1.7.0 for Windows
+            </a>
+            <a href="https://github.com/mrcodetastic/Picasa4-eva" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-lg" id="hero-source-btn">
+              View Source on GitHub
+            </a>
+          </div>
+          <div class="hero-meta">
+            <span>✓ Windows, macOS &amp; Linux</span>
+            <span>✓ Zero Cloud Subscriptions</span>
+            <span>✓ Native HEIC &amp; Video Support</span>
+            <span>✓ 100% Open Source</span>
+          </div>
+        </div>
+
+        <!-- Interactive Desktop App Showcase -->
+        <div class="showcase-wrapper">
+          <div class="showcase-tabs" role="tablist" aria-label="Application Views">
+            <button type="button" class="showcase-tab active" role="tab" aria-selected="true" id="tab-gallery" data-view="gallery">
+              Library &amp; Gallery
+            </button>
+            <button type="button" class="showcase-tab" role="tab" aria-selected="false" id="tab-viewer" data-view="viewer">
+              Viewer &amp; Basic Fixes
+            </button>
+            <button type="button" class="showcase-tab" role="tab" aria-selected="false" id="tab-inspector" data-view="inspector">
+              EXIF &amp; GPS Map Inspector
+            </button>
+          </div>
+
+          <div class="app-window" id="picasa-demo-window" aria-label="Interactive Picasa 4 (ever) application preview">
+            <!-- Title Bar -->
+            <div class="win-titlebar">
+              <div class="win-title-left">
+                <img src="assets/logo.png" alt="" />
+                <span>Picasa 4 (ever)</span>
+              </div>
+              <div class="win-controls" aria-hidden="true">
+                <span>&#8212;</span>
+                <span>&#9723;</span>
+                <span>&#10005;</span>
+              </div>
+            </div>
+
+            <!-- Menu Bar -->
+            <div class="win-menubar" aria-hidden="true">
+              <span>File</span>
+              <span>View</span>
+              <span>Tools</span>
+              <span>About</span>
+            </div>
+
+            <!-- Toolbar -->
+            <div class="win-toolbar">
+              <div class="tray-box" id="demo-tray-box">
+                <span id="demo-tray-placeholder">Selection Tray - hover over a thumbnail and click + Add</span>
+                <div class="tray-thumbs" id="demo-tray-thumbs"></div>
+              </div>
+              <button type="button" class="tb-btn" id="btn-email-tray" disabled>✉ Email Tray</button>
+              <button type="button" class="tb-btn" id="btn-album-tray" disabled>Add Tray to Album ▾</button>
+              <button type="button" class="tb-btn" id="btn-clear-tray" disabled>Clear Tray</button>
+
+              <div class="tb-divider" aria-hidden="true"></div>
+
+              <button type="button" class="filter-pill" id="filter-videos" data-filter="video">🎬 Videos</button>
+              <button type="button" class="filter-pill" id="filter-starred" data-filter="starred">★ Starred</button>
+              <button type="button" class="filter-pill" id="filter-location" data-filter="gps">📍 Location</button>
+
+              <input type="search" class="win-search" id="demo-search" placeholder="Search folders or files..." aria-label="Search demo library" />
+            </div>
+
+            <!-- Window Body -->
+            <div class="win-body">
+              <!-- Left Folder Tree Sidebar -->
+              <aside class="win-sidebar" id="demo-sidebar" aria-label="Sample Folders and Albums">
+                <!-- Populated by app.js -->
+              </aside>
+
+              <!-- Main Dynamic Canvas -->
+              <div class="win-main" id="demo-main">
+                <!-- Populated by app.js -->
+              </div>
+            </div>
+
+            <!-- Status Bar -->
+            <div class="win-statusbar">
+              <div class="status-path" id="demo-status-left">1 selected · D:/Photos/2026/Kyoto_Autumn/DSC_4821.heic</div>
+              <div class="status-right">
+                <span id="demo-status-count">Scan complete (24,812 total items indexed)</span>
+                <label class="zoom-control" for="demo-zoom">
+                  <span>Zoom:</span>
+                  <input type="range" id="demo-zoom" min="3" max="5" step="1" value="4" aria-label="Thumbnail grid zoom" />
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <p class="showcase-caption">
+            Interactive preview — click folders on the left, hover thumbnails to test <strong>+ Add</strong> to the Selection Tray, filter by Videos/Starred/Location, or switch tabs above.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Core Features -->
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-header">
+          <div class="section-eyebrow">Built For Speed &amp; Scale</div>
+          <h2>Everything that made Picasa&nbsp;3 feel magical, engineered for 2026.</h2>
+          <p>
+            No Electron bloat, no forced cloud uploads, and no 2-pixel scrollbars. Just native C++20 performance over your own folders on disk.
+          </p>
+        </div>
+
+        <div class="features-grid">
+          <article class="feature-card">
+            <span class="feature-num">01</span>
+            <h3>3-Tier Thumbnail Engine</h3>
+            <p>
+              L1 RAM cache, L2 disk cache, and L3 multi-threaded decoding with cancelable requests. Scroll through tens of thousands of HEIC, JPEG, PNG, WebP, and video files at Mach&nbsp;3 without white squares.
+            </p>
+          </article>
+
+          <article class="feature-card">
+            <span class="feature-num">02</span>
+            <h3>Flying Selection Tray</h3>
+            <p>
+              Multi-select across different folders with Ctrl/Shift-click, sweep items into the top Selection Tray, then group them into albums or generate an auto-resized HTML email draft in one click.
+            </p>
+          </article>
+
+          <article class="feature-card">
+            <span class="feature-num">03</span>
+            <h3>Zero-Rescan Folder Relocate</h3>
+            <p>
+              Moving 6&nbsp;TB from <code>C:\photos</code> to <code>D:\photos2</code>? Click <strong>Relocate</strong> to rewrite paths in one SQLite transaction in under a second—keeping every star, album, and edit intact.
+            </p>
+          </article>
+
+          <article class="feature-card">
+            <span class="feature-num">04</span>
+            <h3>Non-Destructive Basic Fixes</h3>
+            <p>
+              Double-click any photo to inspect it while keeping your folder tree visible. Toggle <em>I'm Feeling Lucky</em>, Auto Contrast, Fill Light, Warmth, and rotation via fast C++ LUTs without touching originals.
+            </p>
+          </article>
+
+          <article class="feature-card">
+            <span class="feature-num">05</span>
+            <h3>EXIF &amp; Interactive GPS Map</h3>
+            <p>
+              Read camera make, lens, shutter, ISO, and video codecs at a glance. Geotagged photos and videos show a red GPS pin and open right on an embedded, disk-cached OpenStreetMap viewer.
+            </p>
+          </article>
+
+          <article class="feature-card">
+            <span class="feature-num">06</span>
+            <h3>Android MTP Import &amp; Deduplication</h3>
+            <p>
+              Plug in your Android phone over USB, pick an album name, and Picasa&nbsp;4&nbsp;(ever) copies only new photos and videos—automatically skipping duplicates using fast partial SHA-256 fingerprints.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Download & Anti-Scam Trust Section -->
+    <section class="section section-alt" id="download">
+      <div class="container">
+        <div class="download-grid">
+          <!-- Official Download Card -->
+          <div class="download-card">
+            <div>
+              <span class="release-pill">● Latest Release: v1.7.0</span>
+              <h3>Download Picasa 4 (ever)</h3>
+              <p>
+                Pre-built Windows x64 portable ZIPs are compiled automatically via GitHub Actions on every release. macOS and Linux users can build natively in two commands.
+              </p>
+
+              <div class="download-actions">
+                <a href="https://github.com/mrcodetastic/Picasa4-eva/releases/latest" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-lg" id="dl-windows-btn">
+                  Download Windows x64 (GitHub)
+                </a>
+                <a href="https://github.com/mrcodetastic/Picasa4-eva/releases" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-lg" id="dl-all-releases-btn">
+                  All Releases &amp; Changelogs
+                </a>
+              </div>
+            </div>
+
+            <div class="build-snippet">
+              <span class="build-snippet-label">Build from source (Windows / macOS / Linux — requires Qt 6.5+)</span>
+              <code>git clone https://github.com/mrcodetastic/Picasa4-eva.git<br />cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release<br />cmake --build build --parallel</code>
+            </div>
+          </div>
+
+          <!-- Anti-Scam / Official Verification Card -->
+          <aside class="trust-card" id="verify" aria-labelledby="verify-heading">
+            <h3 id="verify-heading">🛡️ Verify Official Downloads</h3>
+            <p>
+              Many scam and adware websites impersonate popular open-source desktop apps to bundle malware or charge for free software. Protect yourself:
+            </p>
+            <ul class="trust-list">
+              <li>
+                <span class="trust-check">✓</span>
+                <span><strong>One Official Source:</strong> Real binaries are published <em>exclusively</em> on our GitHub Releases page below.</span>
+              </li>
+              <li>
+                <span class="trust-check">✓</span>
+                <span><strong>Always 100% Free:</strong> We will never ask for a credit card, license key, or account sign-up to download or run the app.</span>
+              </li>
+              <li>
+                <span class="trust-check">✓</span>
+                <span><strong>Clean-Room &amp; Auditable:</strong> Every release is built transparently from public C++20/QML source via GitHub Actions.</span>
+              </li>
+            </ul>
+            <div class="official-url-box">
+              https://github.com/mrcodetastic/Picasa4-eva/releases
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <strong>Picasa 4 (ever)</strong> · Clean-room open-source project by <a href="https://github.com/mrcodetastic" target="_blank" rel="noopener noreferrer">mrcodetastic</a>. Not affiliated with Google LLC.
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/mrcodetastic/Picasa4-eva" target="_blank" rel="noopener noreferrer">Repository</a>
+        <a href="https://github.com/mrcodetastic/Picasa4-eva/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+        <a href="https://github.com/mrcodetastic/Picasa4-eva/issues" target="_blank" rel="noopener noreferrer">Report an Issue</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
