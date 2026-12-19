@@ -95,7 +95,11 @@ if(TS_FILES)
 endif()
 
 if(WIN32)
-    target_sources(Picasa4-eva PRIVATE resources/luminaphoto.rc)
+    target_sources(Picasa4-eva PRIVATE
+        resources/luminaphoto.rc
+        src/scanner/WinRecursiveWatcher.h
+        src/scanner/WinRecursiveWatcher.cpp
+    )
 endif()
 
 target_include_directories(Picasa4-eva PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)

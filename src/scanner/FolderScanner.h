@@ -1,7 +1,9 @@
 #pragma once
 
 #include <QObject>
+#ifndef Q_OS_WIN
 #include <QFileSystemWatcher>
+#endif
 #include <QTimer>
 #include <QSet>
 #include <QFileInfo>
@@ -9,7 +11,12 @@
 #include <QThreadPool>
 #include <atomic>
 #include <cstdint>
+#include <memory>
 #include "db/DatabaseManager.h"
+
+#ifdef Q_OS_WIN
+class WinRecursiveWatcher;
+#endif
 
 class FolderScanner : public QObject {
     Q_OBJECT
@@ -38,15 +45,19 @@ private:
     bool isSupportedMedia(const QFileInfo& fi, int& mediaTypeOut) const;
 
     DatabaseManager* m_db;
+#ifdef Q_OS_WIN
+    std::unique_ptr<WinRecursiveWatcher> m_winWatcher;
+#else
     QFileSystemWatcher m_watcher;
+    QThreadPool m_watcherPool;
+    std::atomic<uint64_t> m_watcherRefreshGen{0};
+#endif
     QTimer m_debounceTimer;
     QSet<QString> m_pendingDirs;
     QThreadPool m_scanPool;
     QThreadPool m_workerPool;
-    QThreadPool m_watcherPool;
     QMutex m_queueMutex;
     QSet<QString> m_queuedRoots;
     std::atomic<bool> m_cancelRequested{false};
     std::atomic<bool> m_watchSuppressed{false};
-    std::atomic<uint64_t> m_watcherRefreshGen{0};
 };

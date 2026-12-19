@@ -1,5 +1,9 @@
 #include "FolderScanner.h"
 
+#ifdef Q_OS_WIN
+#include "WinRecursiveWatcher.h"
+#endif
+
 #include <QDirIterator>
 #include <QElapsedTimer>
 #include <QFileInfo>
@@ -13,20 +17,33 @@ FolderScanner::FolderScanner(DatabaseManager* db, QObject* parent)
     : QObject(parent), m_db(db) {
     m_scanPool.setMaxThreadCount(1);
     m_workerPool.setMaxThreadCount(qBound(2, QThread::idealThreadCount() / 2, 4));
-    m_watcherPool.setMaxThreadCount(1);
     m_debounceTimer.setSingleShot(true);
     m_debounceTimer.setInterval(500);
+#ifdef Q_OS_WIN
+    m_winWatcher = std::make_unique<WinRecursiveWatcher>(this);
+    connect(m_winWatcher.get(), &WinRecursiveWatcher::directoryChanged, this, &FolderScanner::onDirectoryChanged);
+#else
+    m_watcherPool.setMaxThreadCount(1);
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, &FolderScanner::onDirectoryChanged);
+#endif
     connect(&m_debounceTimer, &QTimer::timeout, this, &FolderScanner::processPendingWatchEvents);
 }
 
 FolderScanner::~FolderScanner() {
     m_cancelRequested.store(true, std::memory_order_release);
+#ifdef Q_OS_WIN
+    if (m_winWatcher) {
+        m_winWatcher->stopAll();
+    }
+#else
     m_watcherRefreshGen.fetch_add(1, std::memory_order_acq_rel);
     m_watcherPool.clear();
+#endif
     m_scanPool.clear();
     m_workerPool.clear();
+#ifndef Q_OS_WIN
     m_watcherPool.waitForDone();
+#endif
     m_scanPool.waitForDone();
     m_workerPool.waitForDone();
 }
@@ -57,9 +74,6 @@ bool FolderScanner::isSupportedMedia(const QFileInfo& fi, int& mediaTypeOut) con
 void FolderScanner::refreshWatchers() {
     if (m_cancelRequested.load(std::memory_order_acquire)) return;
 
-    const uint64_t gen = m_watcherRefreshGen.fetch_add(1, std::memory_order_acq_rel) + 1;
-    m_watcherPool.clear();
-
     QStringList watchRoots;
     if (m_db) {
         const auto folders = m_db->getWatchedFolders();
@@ -69,6 +83,17 @@ void FolderScanner::refreshWatchers() {
             }
         }
     }
+
+#ifdef Q_OS_WIN
+    // Native recursive watcher uses a single ReadDirectoryChangesW handle per root
+    // (no subdirectory enumeration required).
+    if (m_winWatcher) {
+        m_winWatcher->setWatchedRoots(watchRoots);
+    }
+    return;
+#else
+    const uint64_t gen = m_watcherRefreshGen.fetch_add(1, std::memory_order_acq_rel) + 1;
+    m_watcherPool.clear();
 
     if (watchRoots.isEmpty()) {
         const QStringList existing = m_watcher.directories();
@@ -136,9 +161,15 @@ void FolderScanner::refreshWatchers() {
             }
         }, Qt::QueuedConnection);
     });
+#endif
 }
 
 void FolderScanner::watchDirectory(const QString& dirPath) {
+#ifdef Q_OS_WIN
+    // Subdirectories under watched roots are already covered by the recursive root watcher.
+    Q_UNUSED(dirPath);
+    return;
+#else
     const QString clean = QDir::cleanPath(dirPath);
     if (clean.isEmpty() || !QDir(clean).exists()) return;
     const auto folders = m_db->getWatchedFolders();
@@ -154,9 +185,16 @@ void FolderScanner::watchDirectory(const QString& dirPath) {
             break;
         }
     }
+#endif
 }
 
 void FolderScanner::unwatchTree(const QString& rootPath) {
+#ifdef Q_OS_WIN
+    if (m_winWatcher) {
+        m_winWatcher->unwatchTree(rootPath);
+    }
+    return;
+#else
     // Cancel any in-flight background watcher refresh so it cannot re-watch a directory about to be renamed/trashed.
     m_watcherRefreshGen.fetch_add(1, std::memory_order_acq_rel);
     m_watcherPool.clear();
@@ -176,6 +214,7 @@ void FolderScanner::unwatchTree(const QString& rootPath) {
     if (!toRemove.isEmpty()) {
         m_watcher.removePaths(toRemove);
     }
+#endif
 }
 
 void FolderScanner::scanAllWatchedFolders(bool deepScan) {

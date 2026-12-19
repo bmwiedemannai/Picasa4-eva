@@ -6,6 +6,8 @@
 #include <atomic>
 #include "db/DatabaseManager.h"
 
+class MediaImageProvider;
+
 class HtmlGalleryExporter : public QObject {
     Q_OBJECT
 public:
@@ -15,7 +17,8 @@ public:
                                const QVector<MediaRecord>& media,
                                const QString& outputFilePath,
                                int maxDimension = 1600,
-                               int jpegQuality = 85);
+                               int jpegQuality = 85,
+                               MediaImageProvider* mediaProvider = nullptr);
     void cancel();
 
 signals:

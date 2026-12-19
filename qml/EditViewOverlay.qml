@@ -14,13 +14,17 @@ Rectangle {
     property int currentIndex: -1
     property var metadata: ({})
     property bool isVideo: currentItem !== null && currentItem.mediaType === 1
-    property bool showBasicFixes: false
+    property bool showBasicFixes: true
 
     // Non-destructive edit state
     property real brightness: 0.0
     property real contrast: 1.0
     property real fillLight: 0.0
+    property real highlights: 0.0
+    property real shadows: 0.0
+    property real saturation: 0.0
     property real warmth: 0.0
+    property bool feelingLucky: false
     property bool autoContrast: false
     property bool autoColor: false
     property bool grayscale: false
@@ -93,7 +97,11 @@ Rectangle {
             brightness: brightness,
             contrast: contrast,
             fillLight: fillLight,
+            highlights: highlights,
+            shadows: shadows,
+            saturation: saturation,
             warmth: warmth,
+            feelingLucky: feelingLucky,
             autoContrast: autoContrast,
             autoColor: autoColor,
             grayscale: grayscale
@@ -112,7 +120,11 @@ Rectangle {
         brightness = st.brightness !== undefined ? st.brightness : 0.0
         contrast = st.contrast !== undefined ? st.contrast : 1.0
         fillLight = st.fillLight !== undefined ? st.fillLight : 0.0
+        highlights = st.highlights !== undefined ? st.highlights : 0.0
+        shadows = st.shadows !== undefined ? st.shadows : 0.0
+        saturation = st.saturation !== undefined ? st.saturation : 0.0
         warmth = st.warmth !== undefined ? st.warmth : 0.0
+        feelingLucky = !!st.feelingLucky
         autoContrast = !!st.autoContrast
         autoColor = !!st.autoColor
         grayscale = !!st.grayscale
@@ -150,7 +162,11 @@ Rectangle {
         var qs = "?b=" + brightness.toFixed(3)
                + "&c=" + contrast.toFixed(3)
                + "&fl=" + fillLight.toFixed(3)
+               + "&hl=" + highlights.toFixed(3)
+               + "&sh=" + shadows.toFixed(3)
+               + "&sat=" + saturation.toFixed(3)
                + "&t=" + warmth.toFixed(3)
+               + "&lucky=" + (feelingLucky ? "1" : "0")
                + "&ac=" + (autoContrast ? "1" : "0")
                + "&acl=" + (autoColor ? "1" : "0")
                + "&bw=" + (grayscale ? "1" : "0")
@@ -326,7 +342,11 @@ Rectangle {
         brightness = parsed.brightness !== undefined ? parsed.brightness : 0.0
         contrast = parsed.contrast !== undefined ? parsed.contrast : 1.0
         fillLight = parsed.fillLight !== undefined ? parsed.fillLight : 0.0
+        highlights = parsed.highlights !== undefined ? parsed.highlights : 0.0
+        shadows = parsed.shadows !== undefined ? parsed.shadows : 0.0
+        saturation = parsed.saturation !== undefined ? parsed.saturation : 0.0
         warmth = parsed.warmth !== undefined ? parsed.warmth : 0.0
+        feelingLucky = !!parsed.feelingLucky
         autoContrast = !!parsed.autoContrast
         autoColor = !!parsed.autoColor
         grayscale = !!parsed.grayscale
@@ -688,11 +708,79 @@ Rectangle {
             // Left Edit Controls Sidebar (toggleable)
             Rectangle {
                 visible: root.showBasicFixes && !root.isVideo
-                Layout.preferredWidth: 235
+                Layout.preferredWidth: 252
                 Layout.fillHeight: true
                 color: "#f1f4f8"
                 border.color: "#cbd5e1"
                 border.width: 1
+
+                component EditSlider: Slider {
+                    id: editSlider
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 22
+                    padding: 0
+                    leftPadding: 7
+                    rightPadding: 7
+
+                    background: Rectangle {
+                        x: editSlider.leftPadding
+                        y: editSlider.topPadding + editSlider.availableHeight / 2 - height / 2
+                        width: editSlider.availableWidth
+                        height: 4
+                        radius: 2
+                        color: "#cbd5e1"
+
+                        Rectangle {
+                            width: editSlider.visualPosition * parent.width
+                            height: parent.height
+                            radius: 2
+                            color: "#2563eb"
+                        }
+                    }
+
+                    handle: Rectangle {
+                        x: editSlider.leftPadding + editSlider.visualPosition * (editSlider.availableWidth - width)
+                        y: editSlider.topPadding + editSlider.availableHeight / 2 - height / 2
+                        width: 14
+                        height: 14
+                        radius: 7
+                        color: editSlider.pressed ? "#eff6ff" : "#ffffff"
+                        border.color: editSlider.pressed ? "#1d4ed8" : "#2563eb"
+                        border.width: 2
+                    }
+                }
+
+                component EditActionButton: Button {
+                    id: editBtn
+                    font.pixelSize: Math.round(11 * appController.uiFontScale)
+                    font.weight: checked || highlighted ? Font.DemiBold : Font.Normal
+                    Layout.fillWidth: true
+                    implicitHeight: 30
+                    hoverEnabled: true
+
+                    contentItem: Text {
+                        text: editBtn.text
+                        font: editBtn.font
+                        color: !editBtn.enabled ? "#94a3b8"
+                             : editBtn.highlighted ? "#ffffff"
+                             : editBtn.checked ? "#1d4ed8" : "#1e293b"
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        elide: Text.ElideRight
+                    }
+
+                    background: Rectangle {
+                        radius: 6
+                        color: !editBtn.enabled ? "#e2e8f0"
+                             : editBtn.highlighted ? (editBtn.pressed ? "#1d4ed8" : (editBtn.hovered ? "#1d4ed8" : "#2563eb"))
+                             : editBtn.checked ? "#dbeafe"
+                             : (editBtn.pressed ? "#e2e8f0" : (editBtn.hovered ? "#f8fafc" : "#ffffff"))
+                        border.color: !editBtn.enabled ? "#cbd5e1"
+                                    : editBtn.highlighted ? "#1d4ed8"
+                                    : editBtn.checked ? "#2563eb" : "#cbd5e1"
+                        border.width: 1
+                    }
+                }
 
                 ScrollView {
                     anchors.fill: parent
@@ -714,6 +802,20 @@ Rectangle {
                             Layout.rightMargin: 12
                         }
 
+                        // Prominent Picasa 3 "I'm Feeling Lucky" 1-click toggle
+                        EditActionButton {
+                            text: qsTr("✨ I'm Feeling Lucky")
+                            checkable: true
+                            checked: root.feelingLucky
+                            Layout.leftMargin: 10
+                            Layout.rightMargin: 10
+                            onClicked: {
+                                pushUndoState()
+                                root.feelingLucky = checked
+                                updateImageUrl()
+                            }
+                        }
+
                         // Touch-up action grid
                         GridLayout {
                             columns: 2
@@ -723,25 +825,10 @@ Rectangle {
                             Layout.leftMargin: 10
                             Layout.rightMargin: 10
 
-                            Button {
-                                text: qsTr("✨ Feeling Lucky")
-                                font.pixelSize: Math.round(11 * appController.uiFontScale)
-                                Layout.fillWidth: true
-                                onClicked: {
-                                    pushUndoState()
-                                    autoContrast = true
-                                    autoColor = true
-                                    fillLight = Math.max(fillLight, 0.18)
-                                    updateImageUrl()
-                                }
-                            }
-
-                            Button {
+                            EditActionButton {
                                 text: qsTr("Auto Contrast")
-                                font.pixelSize: Math.round(11 * appController.uiFontScale)
                                 checkable: true
                                 checked: root.autoContrast
-                                Layout.fillWidth: true
                                 onClicked: {
                                     pushUndoState()
                                     root.autoContrast = checked
@@ -749,12 +836,10 @@ Rectangle {
                                 }
                             }
 
-                            Button {
+                            EditActionButton {
                                 text: qsTr("Auto Colour")
-                                font.pixelSize: Math.round(11 * appController.uiFontScale)
                                 checkable: true
                                 checked: root.autoColor
-                                Layout.fillWidth: true
                                 onClicked: {
                                     pushUndoState()
                                     root.autoColor = checked
@@ -762,12 +847,11 @@ Rectangle {
                                 }
                             }
 
-                            Button {
+                            EditActionButton {
                                 text: qsTr("Black & White")
-                                font.pixelSize: Math.round(11 * appController.uiFontScale)
                                 checkable: true
                                 checked: root.grayscale
-                                Layout.fillWidth: true
+                                Layout.columnSpan: 2
                                 onClicked: {
                                     pushUndoState()
                                     root.grayscale = checked
@@ -775,19 +859,32 @@ Rectangle {
                                 }
                             }
 
-                            Button {
+                            EditActionButton {
                                 text: qsTr("↺ Rotate CCW")
-                                font.pixelSize: Math.round(11 * appController.uiFontScale)
-                                Layout.fillWidth: true
                                 onClicked: rotateCurrent(-90)
                             }
 
-                            Button {
+                            EditActionButton {
                                 text: qsTr("↻ Rotate CW")
-                                font.pixelSize: Math.round(11 * appController.uiFontScale)
-                                Layout.fillWidth: true
                                 onClicked: rotateCurrent(90)
                             }
+                        }
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 12
+                            Layout.rightMargin: 12
+                            height: 1
+                            color: "#cbd5e1"
+                        }
+
+                        Label {
+                            text: qsTr("Tuning")
+                            font.bold: true
+                            font.pixelSize: Math.round(12 * appController.uiFontScale)
+                            color: "#1e293b"
+                            Layout.leftMargin: 12
+                            Layout.rightMargin: 12
                         }
 
                         // Fill Light Slider
@@ -800,11 +897,44 @@ Rectangle {
                                 Label { text: qsTr("Fill Light"); font.pixelSize: Math.round(11 * appController.uiFontScale); color: "#334155"; Layout.fillWidth: true }
                                 Label { text: Math.round(root.fillLight * 100) + "%"; font.pixelSize: Math.round(11 * appController.uiFontScale); color: "#64748b" }
                             }
-                            Slider {
-                                Layout.fillWidth: true
+                            EditSlider {
                                 from: 0.0; to: 1.0; value: root.fillLight
                                 onPressedChanged: if (pressed) pushUndoState()
                                 onMoved: { root.fillLight = value; scheduleRender() }
+                            }
+                        }
+
+                        // Highlights Slider
+                        ColumnLayout {
+                            spacing: 2
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 12
+                            Layout.rightMargin: 12
+                            RowLayout {
+                                Label { text: qsTr("Highlights"); font.pixelSize: Math.round(11 * appController.uiFontScale); color: "#334155"; Layout.fillWidth: true }
+                                Label { text: (root.highlights > 0.005 ? "+" : "") + Math.round(root.highlights * 200); font.pixelSize: Math.round(11 * appController.uiFontScale); color: "#64748b" }
+                            }
+                            EditSlider {
+                                from: -0.5; to: 0.5; value: root.highlights
+                                onPressedChanged: if (pressed) pushUndoState()
+                                onMoved: { root.highlights = value; scheduleRender() }
+                            }
+                        }
+
+                        // Shadows Slider
+                        ColumnLayout {
+                            spacing: 2
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 12
+                            Layout.rightMargin: 12
+                            RowLayout {
+                                Label { text: qsTr("Shadows"); font.pixelSize: Math.round(11 * appController.uiFontScale); color: "#334155"; Layout.fillWidth: true }
+                                Label { text: (root.shadows > 0.005 ? "+" : "") + Math.round(root.shadows * 200); font.pixelSize: Math.round(11 * appController.uiFontScale); color: "#64748b" }
+                            }
+                            EditSlider {
+                                from: -0.5; to: 0.5; value: root.shadows
+                                onPressedChanged: if (pressed) pushUndoState()
+                                onMoved: { root.shadows = value; scheduleRender() }
                             }
                         }
 
@@ -816,10 +946,9 @@ Rectangle {
                             Layout.rightMargin: 12
                             RowLayout {
                                 Label { text: qsTr("Brightness"); font.pixelSize: Math.round(11 * appController.uiFontScale); color: "#334155"; Layout.fillWidth: true }
-                                Label { text: Math.round(root.brightness * 100); font.pixelSize: Math.round(11 * appController.uiFontScale); color: "#64748b" }
+                                Label { text: (root.brightness > 0.005 ? "+" : "") + Math.round(root.brightness * 100); font.pixelSize: Math.round(11 * appController.uiFontScale); color: "#64748b" }
                             }
-                            Slider {
-                                Layout.fillWidth: true
+                            EditSlider {
                                 from: -0.5; to: 0.5; value: root.brightness
                                 onPressedChanged: if (pressed) pushUndoState()
                                 onMoved: { root.brightness = value; scheduleRender() }
@@ -836,11 +965,27 @@ Rectangle {
                                 Label { text: qsTr("Contrast"); font.pixelSize: Math.round(11 * appController.uiFontScale); color: "#334155"; Layout.fillWidth: true }
                                 Label { text: Math.round(root.contrast * 100) + "%"; font.pixelSize: Math.round(11 * appController.uiFontScale); color: "#64748b" }
                             }
-                            Slider {
-                                Layout.fillWidth: true
+                            EditSlider {
                                 from: 0.5; to: 1.8; value: root.contrast
                                 onPressedChanged: if (pressed) pushUndoState()
                                 onMoved: { root.contrast = value; scheduleRender() }
+                            }
+                        }
+
+                        // Saturation Slider
+                        ColumnLayout {
+                            spacing: 2
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 12
+                            Layout.rightMargin: 12
+                            RowLayout {
+                                Label { text: qsTr("Saturation"); font.pixelSize: Math.round(11 * appController.uiFontScale); color: "#334155"; Layout.fillWidth: true }
+                                Label { text: (root.saturation > 0.005 ? "+" : "") + Math.round(root.saturation * 100) + "%"; font.pixelSize: Math.round(11 * appController.uiFontScale); color: "#64748b" }
+                            }
+                            EditSlider {
+                                from: -1.0; to: 1.0; value: root.saturation
+                                onPressedChanged: if (pressed) pushUndoState()
+                                onMoved: { root.saturation = value; scheduleRender() }
                             }
                         }
 
@@ -852,10 +997,9 @@ Rectangle {
                             Layout.rightMargin: 12
                             RowLayout {
                                 Label { text: qsTr("Warmth"); font.pixelSize: Math.round(11 * appController.uiFontScale); color: "#334155"; Layout.fillWidth: true }
-                                Label { text: Math.round(root.warmth * 100); font.pixelSize: Math.round(11 * appController.uiFontScale); color: "#64748b" }
+                                Label { text: (root.warmth > 0.005 ? "+" : "") + Math.round(root.warmth * 100); font.pixelSize: Math.round(11 * appController.uiFontScale); color: "#64748b" }
                             }
-                            Slider {
-                                Layout.fillWidth: true
+                            EditSlider {
                                 from: -0.5; to: 0.5; value: root.warmth
                                 onPressedChanged: if (pressed) pushUndoState()
                                 onMoved: { root.warmth = value; scheduleRender() }
@@ -869,18 +1013,14 @@ Rectangle {
                             Layout.leftMargin: 10
                             Layout.rightMargin: 10
 
-                            Button {
+                            EditActionButton {
                                 text: qsTr("Undo")
-                                font.pixelSize: Math.round(11 * appController.uiFontScale)
                                 enabled: root.undoStack.length > 0
-                                Layout.fillWidth: true
                                 onClicked: undoEdit()
                             }
-                            Button {
+                            EditActionButton {
                                 text: qsTr("Redo")
-                                font.pixelSize: Math.round(11 * appController.uiFontScale)
                                 enabled: root.redoStack.length > 0
-                                Layout.fillWidth: true
                                 onClicked: redoEdit()
                             }
                         }
@@ -891,16 +1031,18 @@ Rectangle {
                             Layout.leftMargin: 10
                             Layout.rightMargin: 10
 
-                            Button {
+                            EditActionButton {
                                 text: qsTr("Reset All")
-                                font.pixelSize: Math.round(11 * appController.uiFontScale)
-                                Layout.fillWidth: true
                                 onClicked: {
                                     pushUndoState()
                                     brightness = 0.0
                                     contrast = 1.0
                                     fillLight = 0.0
+                                    highlights = 0.0
+                                    shadows = 0.0
+                                    saturation = 0.0
                                     warmth = 0.0
+                                    feelingLucky = false
                                     autoContrast = false
                                     autoColor = false
                                     grayscale = false
@@ -908,11 +1050,9 @@ Rectangle {
                                 }
                             }
 
-                            Button {
+                            EditActionButton {
                                 text: qsTr("Save Edits")
-                                font.pixelSize: Math.round(11 * appController.uiFontScale)
                                 highlighted: true
-                                Layout.fillWidth: true
                                 onClicked: {
                                     if (currentItem) {
                                         var stack = JSON.stringify(buildEditState())

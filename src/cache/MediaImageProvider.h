@@ -13,11 +13,18 @@ struct MediaEditParams {
     double brightness = 0.0;   // -0.5 .. +0.5
     double contrast = 1.0;     // 0.5 .. 2.0
     double fillLight = 0.0;    // 0.0 .. 1.0
+    double highlights = 0.0;   // -0.5 .. +0.5
+    double shadows = 0.0;      // -0.5 .. +0.5
+    double saturation = 0.0;   // -1.0 .. +1.0
     double warmth = 0.0;       // -0.5 .. +0.5
-    bool autoContrast = false;
-    bool autoColor = false;
+    bool feelingLucky = false; // Picasa 3 "I'm Feeling Lucky" (30% union-blended levels stretch)
+    bool autoContrast = false; // Picasa 3 union-bounds auto contrast
+    bool autoColor = false;    // Picasa 3 3x3 chromatic adaptation auto color
     bool grayscale = false;
     int rotation = 0;          // 0, 90, 180, 270
+
+    static MediaEditParams fromJson(const QString& editJson, int rotation = 0);
+    bool hasEdits() const;
 };
 
 class MediaImageProvider : public QQuickAsyncImageProvider {

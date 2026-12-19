@@ -13,9 +13,12 @@ struct EmailDraftResult {
     QString errorMessage;
 };
 
+class MediaImageProvider;
+
 class EmailDraftBuilder {
 public:
     static EmailDraftResult buildDraftEml(const QVariantList& selectionTray,
                                           qint64 maxTotalBytes = 19LL * 1024 * 1024,
-                                          const QHash<qint64, QString>& collectionDescriptions = {});
+                                          const QHash<qint64, QString>& collectionDescriptions = {},
+                                          MediaImageProvider* mediaProvider = nullptr);
 };

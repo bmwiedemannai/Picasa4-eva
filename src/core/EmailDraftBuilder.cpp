@@ -1,4 +1,5 @@
 #include "EmailDraftBuilder.h"
+#include "cache/MediaImageProvider.h"
 #include "cache/WinImageDecoder.h"
 
 #include <QBuffer>
@@ -77,7 +78,8 @@ QString htmlEscape(const QString& s) {
 
 EmailDraftResult EmailDraftBuilder::buildDraftEml(const QVariantList& selectionTray,
                                                   qint64 maxTotalBytes,
-                                                  const QHash<qint64, QString>& collectionDescriptions) {
+                                                  const QHash<qint64, QString>& collectionDescriptions,
+                                                  MediaImageProvider* mediaProvider) {
     EmailDraftResult res;
     if (selectionTray.isEmpty()) {
         res.errorMessage = "Selection tray is empty.";
@@ -136,6 +138,7 @@ EmailDraftResult EmailDraftBuilder::buildDraftEml(const QVariantList& selectionT
         QString filename = m.value("filename").toString();
         int mediaType = m.value("mediaType", 0).toInt();
         int rot = m.value("rotation", 0).toInt();
+        QString editStackJson = m.value("editStackJson").toString();
         QFileInfo fi(fullPath);
 
         PreparedAttachment att;
@@ -144,21 +147,39 @@ EmailDraftResult EmailDraftBuilder::buildDraftEml(const QVariantList& selectionT
         QMimeType mt = mimeDb.mimeTypeForFile(fi, QMimeDatabase::MatchExtension);
         att.mimeType = mt.isValid() ? mt.name() : "application/octet-stream";
 
-        // Generate inline thumbnail JPEG (max 280px)
-        QImage thumbImg = att.isImage
-            ? decodeFullImage(fullPath, rot)
-            : WinImageDecoder::loadShellThumbnail(fullPath, 280);
+        const MediaEditParams editParams = MediaEditParams::fromJson(editStackJson, rot);
+
+        // Generate rendered image (with non-destructive edits & rotation) for inline thumbnail and attachment
+        QImage thumbImg;
+        if (att.isImage) {
+            if (mediaProvider) {
+                thumbImg = mediaProvider->renderImage(fullPath, editParams);
+            }
+            if (thumbImg.isNull()) {
+                thumbImg = decodeFullImage(fullPath, rot);
+            }
+        } else {
+            thumbImg = WinImageDecoder::loadShellThumbnail(fullPath, 280);
+        }
+
         if (!thumbImg.isNull()) {
             att.thumbJpeg = encodeJpeg(thumbImg, 280, 80);
             if (att.isImage && needsResize) {
-                decodedImages[i] = thumbImg; // Keep full-res decoded image for resizing pass
+                decodedImages[i] = thumbImg; // Keep full-res rendered image for resizing pass
             }
         }
 
         if (!needsResize || !att.isImage) {
-            QFile f(fullPath);
-            if (f.open(QIODevice::ReadOnly)) {
-                att.data = f.readAll();
+            if (att.isImage && editParams.hasEdits() && !thumbImg.isNull()) {
+                // Bake non-destructive edits/rotation into high-quality JPEG attachment
+                att.data = encodeJpeg(thumbImg, 0, 92);
+                att.mimeType = "image/jpeg";
+                att.filename = QFileInfo(att.filename).completeBaseName() + ".jpg";
+            } else {
+                QFile f(fullPath);
+                if (f.open(QIODevice::ReadOnly)) {
+                    att.data = f.readAll();
+                }
             }
         }
         items.push_back(att);

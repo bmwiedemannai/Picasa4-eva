@@ -1713,7 +1713,7 @@ void AppController::emailItems(const QVariantList& items) {
     emit statusTextChanged();
 
     const auto colDescriptions = m_db ? m_db->getCollectionDescriptions() : QHash<qint64, QString>{};
-    auto res = EmailDraftBuilder::buildDraftEml(items, 19LL * 1024 * 1024, colDescriptions);
+    auto res = EmailDraftBuilder::buildDraftEml(items, 19LL * 1024 * 1024, colDescriptions, m_mediaProvider);
     if (!res.success) {
         m_statusText = tr("Failed to prepare email: ") + res.errorMessage;
         emit statusTextChanged();
@@ -1740,23 +1740,7 @@ struct ShareSourceItem {
 };
 
 MediaEditParams parseShareEditParams(const QString& editJson, int rotation) {
-    MediaEditParams p;
-    p.rotation = ((rotation % 360) + 360) % 360;
-    if (editJson.isEmpty()) return p;
-
-    QJsonParseError err;
-    const QJsonDocument doc = QJsonDocument::fromJson(editJson.toUtf8(), &err);
-    if (err.error != QJsonParseError::NoError || !doc.isObject()) return p;
-
-    const QJsonObject obj = doc.object();
-    p.brightness = obj.value(QStringLiteral("brightness")).toDouble(0.0);
-    p.contrast = obj.value(QStringLiteral("contrast")).toDouble(1.0);
-    p.fillLight = obj.value(QStringLiteral("fillLight")).toDouble(0.0);
-    p.warmth = obj.value(QStringLiteral("warmth")).toDouble(0.0);
-    p.autoContrast = obj.value(QStringLiteral("autoContrast")).toBool(false);
-    p.autoColor = obj.value(QStringLiteral("autoColor")).toBool(false);
-    p.grayscale = obj.value(QStringLiteral("grayscale")).toBool(false);
-    return p;
+    return MediaEditParams::fromJson(editJson, rotation);
 }
 
 QImage flattenForJpeg(const QImage& img) {
@@ -2039,7 +2023,7 @@ void AppController::startHtmlGalleryExport(qint64 collectionId, const QString& c
     m_htmlExportStatus = "Preparing HTML gallery...";
     emit htmlExportChanged();
 
-    m_htmlExporter.exportCollectionAsync(galleryTitle.trimmed(), media, outPath, maxDimension, jpegQuality);
+    m_htmlExporter.exportCollectionAsync(galleryTitle.trimmed(), media, outPath, maxDimension, jpegQuality, m_mediaProvider);
 }
 
 void AppController::cancelHtmlGalleryExport() {

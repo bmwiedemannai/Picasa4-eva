@@ -14,6 +14,7 @@
 #include <QSaveFile>
 #include <QTransform>
 
+#include "cache/MediaImageProvider.h"
 #ifdef Q_OS_WIN
 #include "cache/WinImageDecoder.h"
 #endif
@@ -36,20 +37,28 @@ QString escapeHtml(const QString& s) {
     return out;
 }
 
-QImage loadPhotoImage(const QString& fullPath, int rotation) {
-    QImageReader reader(fullPath);
+QImage loadPhotoImage(const MediaRecord& rec, MediaImageProvider* mediaProvider) {
+    if (mediaProvider) {
+        const MediaEditParams params = MediaEditParams::fromJson(rec.editStackJson, rec.rotation);
+        QImage rendered = mediaProvider->renderImage(rec.fullPath, params);
+        if (!rendered.isNull()) {
+            return rendered;
+        }
+    }
+
+    QImageReader reader(rec.fullPath);
     reader.setAutoTransform(true);
     QImage img = reader.read();
 
 #ifdef Q_OS_WIN
     if (img.isNull()) {
-        img = WinImageDecoder::loadWicImage(fullPath);
+        img = WinImageDecoder::loadWicImage(rec.fullPath);
     }
 #endif
 
     if (img.isNull()) return {};
 
-    const int normRot = ((rotation % 360) + 360) % 360;
+    const int normRot = ((rec.rotation % 360) + 360) % 360;
     if (normRot != 0) {
         QTransform tf;
         tf.rotate(normRot);
@@ -898,11 +907,12 @@ void HtmlGalleryExporter::exportCollectionAsync(const QString& galleryTitle,
                                                 const QVector<MediaRecord>& media,
                                                 const QString& outputFilePath,
                                                 int maxDimension,
-                                                int jpegQuality) {
+                                                int jpegQuality,
+                                                MediaImageProvider* mediaProvider) {
     m_cancelRequested.store(false);
     const int clampedQuality = qBound(50, jpegQuality, 98);
 
-    (void)QtConcurrent::run([this, galleryTitle, media, outputFilePath, maxDimension, clampedQuality]() {
+    (void)QtConcurrent::run([this, galleryTitle, media, outputFilePath, maxDimension, clampedQuality, mediaProvider]() {
         QVector<MediaRecord> photos;
         photos.reserve(media.size());
         int skippedVideos = 0;
@@ -937,7 +947,7 @@ void HtmlGalleryExporter::exportCollectionAsync(const QString& galleryTitle,
             const auto& rec = photos[i];
             emit exportProgress(i, total, QString("Encoding %1 of %2: %3").arg(i + 1).arg(total).arg(rec.filename));
 
-            QImage fullImg = loadPhotoImage(rec.fullPath, rec.rotation);
+            QImage fullImg = loadPhotoImage(rec, mediaProvider);
             if (fullImg.isNull()) {
                 ++failedCount;
                 continue;
