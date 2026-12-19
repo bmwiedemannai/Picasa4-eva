@@ -11,6 +11,7 @@
 #include <windows.h>
 
 #include <QDir>
+#include <QHash>
 #include <QMetaObject>
 #include <QSet>
 #include <algorithm>
@@ -107,9 +108,9 @@ void WinRecursiveWatcher::setWatchedRoots(const QStringList& roots) {
 
     // Stop watchers for roots that are no longer desired.
     QStringList keysToRemove;
-    for (auto it = m_watches.constBegin(); it != m_watches.constEnd(); ++it) {
-        if (!desiredByKey.contains(it.key())) {
-            keysToRemove.push_back(it.key());
+    for (const auto& [key, watch] : m_watches) {
+        if (!desiredByKey.contains(key)) {
+            keysToRemove.push_back(key);
         }
     }
     for (const QString& key : keysToRemove) {
@@ -118,7 +119,7 @@ void WinRecursiveWatcher::setWatchedRoots(const QStringList& roots) {
 
     // Start watchers for newly added roots.
     for (auto it = desiredByKey.constBegin(); it != desiredByKey.constEnd(); ++it) {
-        if (!m_watches.contains(it.key())) {
+        if (m_watches.find(it.key()) == m_watches.end()) {
             startRootWatch(it.value());
         }
     }
@@ -132,9 +133,9 @@ void WinRecursiveWatcher::unwatchTree(const QString& rootPath) {
     // from being renamed or deleted, but an open handle to the directory itself (or
     // a descendant watched root) does. Close any watched root equal to or under `clean`.
     QStringList keysToRemove;
-    for (auto it = m_watches.constBegin(); it != m_watches.constEnd(); ++it) {
-        if (isPathSameOrUnder(it.value()->cleanRoot, clean)) {
-            keysToRemove.push_back(it.key());
+    for (const auto& [key, watch] : m_watches) {
+        if (watch && isPathSameOrUnder(watch->cleanRoot, clean)) {
+            keysToRemove.push_back(key);
         }
     }
     for (const QString& key : keysToRemove) {
@@ -143,9 +144,9 @@ void WinRecursiveWatcher::unwatchTree(const QString& rootPath) {
 }
 
 void WinRecursiveWatcher::stopAll() {
-    for (auto it = m_watches.begin(); it != m_watches.end(); ++it) {
-        if (it.value()) {
-            it.value()->stop();
+    for (auto& [key, watch] : m_watches) {
+        if (watch) {
+            watch->stop();
         }
     }
     m_watches.clear();
@@ -154,7 +155,7 @@ void WinRecursiveWatcher::stopAll() {
 void WinRecursiveWatcher::stopRootWatch(const QString& key) {
     auto it = m_watches.find(key);
     if (it == m_watches.end()) return;
-    std::unique_ptr<RootWatch> watch = std::move(it.value());
+    std::unique_ptr<RootWatch> watch = std::move(it->second);
     m_watches.erase(it);
     if (watch) {
         watch->stop();
@@ -291,7 +292,7 @@ void WinRecursiveWatcher::startRootWatch(const QString& cleanRoot) {
         CloseHandle(dirHandle);
     });
 
-    m_watches.insert(cleanRoot.toLower(), std::move(watch));
+    m_watches.emplace(cleanRoot.toLower(), std::move(watch));
 }
 
 #endif // Q_OS_WIN

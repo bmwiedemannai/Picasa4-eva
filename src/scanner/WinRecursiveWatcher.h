@@ -3,7 +3,7 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
-#include <QHash>
+#include <map>
 #include <memory>
 
 class WinRecursiveWatcher : public QObject {
@@ -25,5 +25,5 @@ private:
     void stopRootWatch(const QString& key);
 
     // Keyed by lowercased clean path (Windows paths are case-insensitive).
-    QHash<QString, std::unique_ptr<RootWatch>> m_watches;
+    std::map<QString, std::unique_ptr<RootWatch>> m_watches;
 };
