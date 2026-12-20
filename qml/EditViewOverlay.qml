@@ -14,7 +14,7 @@ Rectangle {
     property int currentIndex: -1
     property var metadata: ({})
     property bool isVideo: currentItem !== null && currentItem.mediaType === 1
-    property bool showBasicFixes: true
+    property bool showBasicFixes: false
 
     // Non-destructive edit state
     property real brightness: 0.0
@@ -562,15 +562,14 @@ Rectangle {
                     }
                 }
 
-                /*
-                ToolButton {
+                StyledButton {
                     visible: !root.isVideo
-                    text: qsTr("🛠 Basic Fixes")
-                    checkable: true
-                    checked: root.showBasicFixes
-                    onToggled: root.showBasicFixes = checked
+                    text: root.showBasicFixes ? qsTr("✓ Basic Fixes") : qsTr("Basic Fixes")
+                    variant: root.showBasicFixes ? "primary" : "secondary"
+                    ToolTip.visible: hovered
+                    ToolTip.text: root.showBasicFixes ? qsTr("Hide Basic Fixes panel") : qsTr("Show Basic Fixes panel")
+                    onClicked: root.showBasicFixes = !root.showBasicFixes
                 }
-                */
 
                 StyledButton {
                     text: qsTr("Open External")
@@ -793,13 +792,40 @@ Rectangle {
 
                         Item { height: 4 }
 
-                        Label {
-                            text: qsTr("Basic Fixes")
-                            font.bold: true
-                            font.pixelSize: Math.round(13 * appController.uiFontScale)
-                            color: "#1e293b"
+                        RowLayout {
+                            Layout.fillWidth: true
                             Layout.leftMargin: 12
-                            Layout.rightMargin: 12
+                            Layout.rightMargin: 8
+
+                            Label {
+                                text: qsTr("Basic Fixes")
+                                font.bold: true
+                                font.pixelSize: Math.round(13 * appController.uiFontScale)
+                                color: "#1e293b"
+                                Layout.fillWidth: true
+                            }
+
+                            ToolButton {
+                                id: closeFixesBtn
+                                text: "✕"
+                                implicitWidth: 24
+                                implicitHeight: 24
+                                font.pixelSize: Math.round(11 * appController.uiFontScale)
+                                ToolTip.visible: hovered
+                                ToolTip.text: qsTr("Hide Basic Fixes panel")
+                                contentItem: Text {
+                                    text: closeFixesBtn.text
+                                    font: closeFixesBtn.font
+                                    color: closeFixesBtn.hovered ? "#1e293b" : "#64748b"
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                }
+                                background: Rectangle {
+                                    radius: 4
+                                    color: closeFixesBtn.down ? "#cbd5e1" : (closeFixesBtn.hovered ? "#e2e8f0" : "transparent")
+                                }
+                                onClicked: root.showBasicFixes = false
+                            }
                         }
 
                         // Prominent Picasa 3 "I'm Feeling Lucky" 1-click toggle
@@ -1062,66 +1088,7 @@ Rectangle {
                             }
                         }
 
-                        // Camera / Media Information Card
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.margins: 10
-                            implicitHeight: camInfoCol.implicitHeight + 16
-                            color: "#ffffff"
-                            border.color: "#cbd5e1"
-                            radius: 4
-
-                            ColumnLayout {
-                                id: camInfoCol
-                                anchors.fill: parent
-                                anchors.margins: 8
-                                spacing: 4
-
-                                Label {
-                                    text: qsTr("Camera Information")
-                                    font.bold: true
-                                    font.pixelSize: Math.round(11 * appController.uiFontScale)
-                                    color: "#334155"
-                                }
-                                Label {
-                                    visible: !!root.metadata.camera
-                                    text: root.metadata.camera || ""
-                                    font.pixelSize: Math.round(11 * appController.uiFontScale)
-                                    color: "#1e293b"
-                                    wrapMode: Text.Wrap
-                                    Layout.fillWidth: true
-                                }
-                                Label {
-                                    visible: !!root.metadata.focalLength
-                                    text: qsTr("Focal Length: ") + (root.metadata.focalLength || "")
-                                          + (root.metadata.focalLength35mm ? (" (" + root.metadata.focalLength35mm + " eq)") : "")
-                                    font.pixelSize: Math.round(11 * appController.uiFontScale)
-                                    color: "#475569"
-                                    wrapMode: Text.Wrap
-                                    Layout.fillWidth: true
-                                }
-                                Label {
-                                    visible: !!(root.metadata.shutterSpeed || root.metadata.aperture || root.metadata.iso)
-                                    text: [root.metadata.shutterSpeed, root.metadata.aperture, root.metadata.iso].filter(Boolean).join("  •  ")
-                                    font.pixelSize: Math.round(11 * appController.uiFontScale)
-                                    color: "#475569"
-                                    wrapMode: Text.Wrap
-                                    Layout.fillWidth: true
-                                }
-                                Label {
-                                    visible: !!(root.metadata.videoCodec || root.metadata.duration)
-                                    text: [root.metadata.videoCodec, root.metadata.duration].filter(Boolean).join("  •  ")
-                                    font.pixelSize: Math.round(11 * appController.uiFontScale)
-                                    color: "#475569"
-                                }
-                                Label {
-                                    visible: !root.metadata.camera && !root.metadata.focalLength && !root.metadata.shutterSpeed && !root.metadata.videoCodec
-                                    text: qsTr("No camera EXIF data")
-                                    font.pixelSize: Math.round(11 * appController.uiFontScale)
-                                    color: "#94a3b8"
-                                }
-                            }
-                        }
+                        Item { height: 10 }
                     }
                 }
             }
