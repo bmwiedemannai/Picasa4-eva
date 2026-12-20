@@ -2144,10 +2144,9 @@ ApplicationWindow {
                 Keys.onEnterPressed: toggle()
                 onToggled: appController.videosOnly = checked
                 background: Rectangle {
-                    radius: 4
+                    radius: 6
                     color: videosFilterBtn.checked ? "#dbeafe" : (videosFilterBtn.hovered ? "#e2e8f0" : "transparent")
-                    border.color: videosFilterBtn.activeFocus ? "#2563eb" : (videosFilterBtn.checked ? "#60a5fa" : "transparent")
-                    border.width: videosFilterBtn.activeFocus ? 1.5 : 1
+                    border.width: 0
                 }
             }
             ToolButton {
@@ -2164,10 +2163,9 @@ ApplicationWindow {
                 Keys.onEnterPressed: toggle()
                 onToggled: appController.starredOnly = checked
                 background: Rectangle {
-                    radius: 4
+                    radius: 6
                     color: starredFilterBtn.checked ? "#dbeafe" : (starredFilterBtn.hovered ? "#e2e8f0" : "transparent")
-                    border.color: starredFilterBtn.activeFocus ? "#2563eb" : (starredFilterBtn.checked ? "#60a5fa" : "transparent")
-                    border.width: starredFilterBtn.activeFocus ? 1.5 : 1
+                    border.width: 0
                 }
             }
             ToolButton {
@@ -2179,6 +2177,11 @@ ApplicationWindow {
                 checked: appController.geotaggedOnly
                 activeFocusOnTab: false
                 onToggled: appController.geotaggedOnly = checked
+                background: Rectangle {
+                    radius: 6
+                    color: locationFilterBtn.checked ? "#dbeafe" : (locationFilterBtn.hovered ? "#e2e8f0" : "transparent")
+                    border.width: 0
+                }
             }
             ToolButton {
                 id: mapViewToggleBtn
@@ -2217,10 +2220,9 @@ ApplicationWindow {
                     }
                 }
                 background: Rectangle {
-                    radius: 4
+                    radius: 6
                     color: mapViewToggleBtn.checked ? "#dbeafe" : (mapViewToggleBtn.hovered ? "#e2e8f0" : "transparent")
-                    border.color: mapViewToggleBtn.checked ? "#60a5fa" : "transparent"
-                    border.width: 1
+                    border.width: 0
                 }
             }
 
