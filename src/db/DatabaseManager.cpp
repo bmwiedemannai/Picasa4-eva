@@ -23,6 +23,67 @@ QString pathPrefixMatchSql(const QString& column, const QString& placeholder) {
 QString pathAfterPrefixSql(const QString& column, const QString& placeholder) {
     return QStringLiteral("substr(%1, length(%2) + 1)").arg(column, placeholder);
 }
+
+// Merges leftover rows of vanished folders at the paths the renamed tree takes into that tree.
+bool absorbStaleFolderRows(QSqlDatabase& db, qint64 collectionId, const QString& oldPath, const QString& newPath) {
+    const QString oldPrefix = oldPath.endsWith('/') ? oldPath : (oldPath + "/");
+    const QString newPrefix = newPath.endsWith('/') ? newPath : (newPath + "/");
+
+    struct StaleRow {
+        qint64 id = 0;
+        QString path;
+        bool hasUserMetadata = false;
+    };
+    QVector<StaleRow> staleRows;
+    {
+        QSqlQuery sel(db);
+        sel.prepare("SELECT id, source_path, "
+                    "COALESCE(description, '') != '' OR custom_date IS NOT NULL OR COALESCE(is_hidden, 0) != 0 "
+                    "FROM collections WHERE type = 'folder' AND id != :id AND (source_path = :newPath OR " +
+                    pathPrefixMatchSql("source_path", ":newPref") + ")");
+        sel.bindValue(":id", collectionId);
+        sel.bindValue(":newPath", newPath);
+        sel.bindValue(":newPref", newPrefix);
+        if (!sel.exec()) return false;
+        while (sel.next()) {
+            StaleRow row;
+            row.id = sel.value(0).toLongLong();
+            row.path = sel.value(1).toString();
+            row.hasUserMetadata = sel.value(2).toInt() != 0;
+            staleRows.push_back(row);
+        }
+    }
+
+    for (const StaleRow& stale : staleRows) {
+        qint64 heirId = collectionId;
+        if (stale.path != newPath) {
+            QSqlQuery heir(db);
+            heir.prepare("SELECT id FROM collections WHERE source_path = :p");
+            heir.bindValue(":p", oldPrefix + stale.path.mid(newPrefix.size()));
+            if (!heir.exec()) return false;
+            if (!heir.next()) continue;
+            heirId = heir.value(0).toLongLong();
+            // Case-only rename on Windows: this is the folder's own live subfolder, not a leftover.
+            if (heirId == stale.id) continue;
+        }
+        if (stale.hasUserMetadata) {
+            qWarning() << "renameCollection: a library entry with a description, custom date or hidden flag already exists at"
+                       << stale.path;
+            return false;
+        }
+
+        QSqlQuery q(db);
+        q.prepare("UPDATE media_items SET folder_collection_id = :heir WHERE folder_collection_id = :stale");
+        q.bindValue(":heir", heirId);
+        q.bindValue(":stale", stale.id);
+        if (!q.exec()) return false;
+
+        q.prepare("DELETE FROM collections WHERE id = :stale");
+        q.bindValue(":stale", stale.id);
+        if (!q.exec()) return false;
+    }
+    return true;
+}
 }
 
 DatabaseManager::DatabaseManager(QObject* parent) : QObject(parent) {}
@@ -645,13 +706,36 @@ bool DatabaseManager::renameCollection(qint64 collectionId, const QString& newNa
     QSqlDatabase db = openConnection("write");
     if (!db.transaction()) return false;
 
+    auto fail = [&db](const QSqlQuery& failed) {
+        qWarning() << "renameCollection failed:" << failed.lastError().text();
+        db.rollback();
+        return false;
+    };
+
     QString oldSourcePath;
+    bool found = false;
     {
         QSqlQuery sel(db);
         sel.prepare("SELECT source_path FROM collections WHERE id = :id");
         sel.bindValue(":id", collectionId);
         if (sel.exec() && sel.next()) {
             oldSourcePath = sel.value(0).toString();
+            found = true;
+        }
+    }
+    if (!found) {
+        db.rollback();
+        return false;
+    }
+
+    const bool pathChanges = !oldSourcePath.isEmpty() && !newSourcePath.isEmpty() && oldSourcePath != newSourcePath;
+    const QString oldPrefix = oldSourcePath.endsWith('/') ? oldSourcePath : (oldSourcePath + "/");
+    const QString newPrefix = newSourcePath.endsWith('/') ? newSourcePath : (newSourcePath + "/");
+    if (pathChanges) {
+        if (newPrefix.startsWith(oldPrefix) || oldPrefix.startsWith(newPrefix) ||
+            !absorbStaleFolderRows(db, collectionId, oldSourcePath, newSourcePath)) {
+            db.rollback();
+            return false;
         }
     }
 
@@ -666,34 +750,34 @@ bool DatabaseManager::renameCollection(qint64 collectionId, const QString& newNa
         q.bindValue(":n", newName);
         q.bindValue(":id", collectionId);
     }
-    if (!q.exec()) {
-        db.rollback();
-        return false;
-    }
+    if (!q.exec()) return fail(q);
 
-    if (!oldSourcePath.isEmpty() && !newSourcePath.isEmpty() && oldSourcePath != newSourcePath) {
-        QString oldPrefix = oldSourcePath.endsWith('/') ? oldSourcePath : (oldSourcePath + "/");
-        QString newPrefix = newSourcePath.endsWith('/') ? newSourcePath : (newSourcePath + "/");
-
+    if (pathChanges) {
         QSqlQuery updSub(db);
         updSub.prepare("UPDATE collections SET source_path = :newPref || " + pathAfterPrefixSql("source_path", ":oldPref") +
                        " WHERE " + pathPrefixMatchSql("source_path", ":oldPref"));
         updSub.bindValue(":newPref", newPrefix);
         updSub.bindValue(":oldPref", oldPrefix);
-        updSub.exec();
+        if (!updSub.exec()) return fail(updSub);
 
         QSqlQuery updMedia(db);
         updMedia.prepare("UPDATE media_items SET full_path = :newPref || " + pathAfterPrefixSql("full_path", ":oldPref") +
                          " WHERE " + pathPrefixMatchSql("full_path", ":oldPref"));
         updMedia.bindValue(":newPref", newPrefix);
         updMedia.bindValue(":oldPref", oldPrefix);
-        updMedia.exec();
+        if (!updMedia.exec()) return fail(updMedia);
 
         QSqlQuery updWatch(db);
         updWatch.prepare("UPDATE watched_folders SET path = :newRoot WHERE path = :oldRoot");
         updWatch.bindValue(":newRoot", newSourcePath);
         updWatch.bindValue(":oldRoot", oldSourcePath);
-        updWatch.exec();
+        if (!updWatch.exec()) return fail(updWatch);
+
+        updWatch.prepare("UPDATE watched_folders SET path = :newPref || " + pathAfterPrefixSql("path", ":oldPref") +
+                         " WHERE " + pathPrefixMatchSql("path", ":oldPref"));
+        updWatch.bindValue(":newPref", newPrefix);
+        updWatch.bindValue(":oldPref", oldPrefix);
+        if (!updWatch.exec()) return fail(updWatch);
     }
 
     if (!db.commit()) {
