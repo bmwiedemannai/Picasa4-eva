@@ -278,13 +278,18 @@ bool parseTiffBuffer(const QByteArray& data, int tiffStart, QVariantMap& out) {
 // Reads a variable-width big-endian unsigned integer (1..8 bytes) from `data` at `offset`.
 // Used for ISO BMFF (HEIF/MP4) 64-bit box sizes and variable-width `iloc` offset/length fields.
 quint64 readUintNBE(const QByteArray& data, int offset, int numBytes) {
-    if (numBytes <= 0 || offset < 0 || offset + numBytes > data.size()) return 0;
+    if (numBytes <= 0 || offset < 0 || numBytes > data.size() - offset) return 0;
     quint64 val = 0;
     for (int i = 0; i < numBytes; ++i) {
         val = (val << 8) | static_cast<uchar>(data[offset + i]);
     }
     return val;
 }
+
+// Top-level boxes visited (one seek+read each) while looking for `meta` / `moov`.
+constexpr int kMaxTopLevelBoxes = 100000;
+// Exif item extents read from disk (up to 2 MB each).
+constexpr int kMaxExifExtentReads = 16;
 
 // Parse ISO BMFF (HEIC/HEIF) meta -> iinf (Exif item_id) -> iloc (offset, length) -> TIFF payload
 // 1. Walks top-level ISO BMFF boxes in `file` until it locates and loads the `meta` box (up to 4 MB).
@@ -298,7 +303,8 @@ bool extractHeifExifTiff(QFile& file, QByteArray& outTiff) {
     qint64 pos = 0;
     QByteArray metaBuf;
 
-    while (pos + 8 <= fileSize) {
+    int boxesWalked = 0;
+    while (pos + 8 <= fileSize && boxesWalked++ < kMaxTopLevelBoxes) {
         if (!file.seek(pos)) break;
         QByteArray hdr = file.read(16);
         if (hdr.size() < 8) break;
@@ -312,7 +318,8 @@ bool extractHeifExifTiff(QFile& file, QByteArray& outTiff) {
         } else if (boxSize == 0) {
             boxSize = static_cast<quint64>(fileSize - pos);
         }
-        if (boxSize < static_cast<quint64>(headerLen) || pos + static_cast<qint64>(boxSize) > fileSize) break;
+        // Unsigned: a `largesize` >= 2^63 is negative as qint64.
+        if (boxSize < static_cast<quint64>(headerLen) || boxSize > static_cast<quint64>(fileSize - pos)) break;
 
         if (boxType == "meta") {
             const qint64 payloadSize = static_cast<qint64>(boxSize) - headerLen;
@@ -336,7 +343,7 @@ bool extractHeifExifTiff(QFile& file, QByteArray& outTiff) {
     while (mpos + 8 <= metaBuf.size()) {
         quint32 sz = readU32(metaBuf, mpos, false);
         QByteArray type = metaBuf.mid(mpos + 4, 4);
-        if (sz < 8 || mpos + static_cast<int>(sz) > metaBuf.size()) break;
+        if (sz < 8 || static_cast<qint64>(sz) > metaBuf.size() - mpos) break;
 
         if (type == "iinf" && sz > 14) {
             int p = mpos + 8;
@@ -348,7 +355,7 @@ bool extractHeifExifTiff(QFile& file, QByteArray& outTiff) {
             for (quint32 i = 0; i < entryCount && p + 8 <= iinfEnd; ++i) {
                 quint32 esz = readU32(metaBuf, p, false);
                 QByteArray etype = metaBuf.mid(p + 4, 4);
-                if (esz < 8 || p + static_cast<int>(esz) > iinfEnd) break;
+                if (esz < 8 || static_cast<qint64>(esz) > iinfEnd - p) break;
                 if (etype == "infe" && esz >= 20) {
                     int ep = p + 8;
                     int ev = static_cast<uchar>(metaBuf[ep]);
@@ -385,6 +392,11 @@ bool extractHeifExifTiff(QFile& file, QByteArray& outTiff) {
     quint32 itemCount = (version < 2) ? readU16(ilocPayload, ip, false) : readU32(ilocPayload, ip, false);
     ip += (version < 2) ? 2 : 4;
 
+    // A zero-width extent_length never passes the `extLen > 8` test below.
+    if (lengthSize == 0) return false;
+    const int extentEntrySize = indexSize + offsetSize + lengthSize; // >= 1 byte per extent
+    int exifExtentReads = 0;
+
     for (quint32 i = 0; i < itemCount && ip < ilocPayload.size(); ++i) {
         quint32 itemId = (version < 2) ? readU16(ilocPayload, ip, false) : readU32(ilocPayload, ip, false);
         ip += (version < 2) ? 2 : 4;
@@ -397,6 +409,7 @@ bool extractHeifExifTiff(QFile& file, QByteArray& outTiff) {
         ip += 2;
 
         for (quint16 e = 0; e < extentCount; ++e) {
+            if (extentEntrySize > ilocPayload.size() - ip) return false;
             if (version == 1 || version == 2) ip += indexSize;
             quint64 extOffset = readUintNBE(ilocPayload, ip, offsetSize);
             ip += offsetSize;
@@ -404,15 +417,17 @@ bool extractHeifExifTiff(QFile& file, QByteArray& outTiff) {
             ip += lengthSize;
 
             if (itemId == exifItemId && extLen > 8 && extLen <= 2 * 1024 * 1024) {
-                const qint64 absOff = static_cast<qint64>(baseOffset + extOffset);
-                if (absOff >= 0 && absOff + static_cast<qint64>(extLen) <= fileSize) {
-                    if (!file.seek(absOff)) return false;
+                const quint64 absOff = baseOffset + extOffset;
+                if (absOff >= baseOffset && absOff <= static_cast<quint64>(fileSize)
+                    && extLen <= static_cast<quint64>(fileSize) - absOff) {
+                    if (++exifExtentReads > kMaxExifExtentReads) return false;
+                    if (!file.seek(static_cast<qint64>(absOff))) return false;
                     QByteArray rawExif = file.read(static_cast<qint64>(extLen));
                     if (rawExif.size() < 8) return false;
                     // HEIF Exif item starts with 4-byte exif_tiff_header_offset
                     quint32 tiffRel = readU32(rawExif, 0, false);
-                    int tiffOff = 4 + static_cast<int>(tiffRel);
-                    if (tiffOff >= 4 && tiffOff + 8 <= rawExif.size()) {
+                    const qint64 tiffOff = 4 + static_cast<qint64>(tiffRel);
+                    if (tiffOff + 8 <= rawExif.size()) {
                         outTiff = rawExif.mid(tiffOff);
                         return true;
                     }
@@ -500,7 +515,8 @@ QDateTime parseVideoDateFromOpenFile(QFile& file, qint64 fileSize) {
     qint64 pos = 0;
     QByteArray moovBuf;
 
-    while (pos + 8 <= fileSize) {
+    int boxesWalked = 0;
+    while (pos + 8 <= fileSize && boxesWalked++ < kMaxTopLevelBoxes) {
         if (!file.seek(pos)) break;
         QByteArray hdr = file.read(16);
         if (hdr.size() < 8) break;
@@ -514,7 +530,8 @@ QDateTime parseVideoDateFromOpenFile(QFile& file, qint64 fileSize) {
         } else if (boxSize == 0) {
             boxSize = static_cast<quint64>(fileSize - pos);
         }
-        if (boxSize < static_cast<quint64>(headerLen) || pos + static_cast<qint64>(boxSize) > fileSize) break;
+        // Unsigned: a `largesize` >= 2^63 is negative as qint64.
+        if (boxSize < static_cast<quint64>(headerLen) || boxSize > static_cast<quint64>(fileSize - pos)) break;
 
         if (boxType == "moov") {
             const qint64 payloadSize = static_cast<qint64>(boxSize) - headerLen;
@@ -534,7 +551,7 @@ QDateTime parseVideoDateFromOpenFile(QFile& file, qint64 fileSize) {
     const int dayIdx = moovBuf.indexOf(QByteArray("\xA9""day", 4));
     if (dayIdx >= 4 && dayIdx + 8 <= moovBuf.size()) {
         const quint32 atomSz = readU32(moovBuf, dayIdx - 4, false);
-        if (atomSz > 12 && dayIdx - 4 + static_cast<int>(atomSz) <= moovBuf.size()) {
+        if (atomSz > 12 && static_cast<qint64>(atomSz) <= moovBuf.size() - (dayIdx - 4)) {
             const QByteArray payload = moovBuf.mid(dayIdx + 4, static_cast<int>(atomSz) - 8);
             // QuickTime string atom: 2-byte length + 2-byte lang + text, or "data" sub-atom
             int dataPos = payload.indexOf("data");
@@ -555,7 +572,7 @@ QDateTime parseVideoDateFromOpenFile(QFile& file, qint64 fileSize) {
     while (mpos + 8 <= moovBuf.size()) {
         quint32 sz = readU32(moovBuf, mpos, false);
         QByteArray type = moovBuf.mid(mpos + 4, 4);
-        if (sz < 8 || mpos + static_cast<int>(sz) > moovBuf.size()) break;
+        if (sz < 8 || static_cast<qint64>(sz) > moovBuf.size() - mpos) break;
         if (type == "mvhd" && sz >= 24) {
             int version = static_cast<uchar>(moovBuf[mpos + 8]);
             quint64 qtSecs = 0;
@@ -692,10 +709,11 @@ void probeVideoMetadata(const QString& fullPath, QVariantMap& out) {
     QJsonObject fmt = root.value("format").toObject();
     if (fmt.contains("duration")) {
         double dur = fmt.value("duration").toString().toDouble();
-        if (dur > 0.0) {
-            int totalSec = qRound(dur);
-            int mins = totalSec / 60;
-            int secs = totalSec % 60;
+        // The value comes from the file; the upper bound keeps qRound64() in range.
+        if (dur > 0.0 && dur < 1e15) {
+            const qint64 totalSec = qRound64(dur);
+            const qint64 mins = totalSec / 60;
+            const int secs = static_cast<int>(totalSec % 60);
             out["duration"] = QString("%1:%2").arg(mins).arg(secs, 2, 10, QChar('0'));
         }
     }
