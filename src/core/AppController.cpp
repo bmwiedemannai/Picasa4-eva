@@ -19,6 +19,7 @@
 #include <QSet>
 #include <QtConcurrent>
 #include <QRect>
+#include <QRegularExpression>
 #include <QScreen>
 #include <QStandardPaths>
 #include <QTransform>
@@ -41,6 +42,10 @@
 #elif defined(Q_OS_MACOS)
 #include <mach/mach.h>
 #elif defined(Q_OS_LINUX)
+#include <unistd.h>
+#endif
+#ifdef Q_OS_UNIX
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -1765,19 +1770,86 @@ QImage flattenForJpeg(const QImage& img) {
     return (img.format() == QImage::Format_RGB32) ? img : img.convertToFormat(QImage::Format_RGB32);
 }
 
-void cleanupOldShareTempDirs(const QString& rootShareDir) {
-    QDir root(rootShareDir);
-    if (!root.exists()) return;
-    const QDateTime cutoff = QDateTime::currentDateTimeUtc().addSecs(-24 * 3600);
-    const auto entries = root.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot);
+bool isLinkLike(const QFileInfo& fi) {
+    return fi.isSymLink() || fi.isJunction();
+}
+
+bool isPrivateRealDir(const QFileInfo& fi) {
+    if (isLinkLike(fi) || !fi.isDir()) return false;
+#ifdef Q_OS_UNIX
+    if (fi.ownerId() != static_cast<uint>(::geteuid())) return false;
+    if (fi.permissions() & (QFileDevice::WriteGroup | QFileDevice::WriteOther)) return false;
+#endif
+    return true;
+}
+
+bool othersCannotReplaceEntriesIn(const QString& dirPath) {
+#ifdef Q_OS_UNIX
+    struct stat st;
+    if (::stat(QFile::encodeName(dirPath).constData(), &st) != 0 || !S_ISDIR(st.st_mode)) return false;
+    // A directory's owner can rename its entries, sticky or not.
+    if (st.st_uid != 0 && st.st_uid != ::geteuid()) return false;
+    return (st.st_mode & S_ISVTX) || !(st.st_mode & (S_IWGRP | S_IWOTH));
+#else
+    Q_UNUSED(dirPath);
+    return true;
+#endif
+}
+
+bool removeDirTreeNoFollow(const QString& dirPath) {
+    bool ok = true;
+    const auto entries = QDir(dirPath).entryInfoList(
+        QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
     for (const QFileInfo& entry : entries) {
+        const QString path = entry.absoluteFilePath();
+        if (entry.isDir() && !isLinkLike(entry)) {
+            ok = removeDirTreeNoFollow(path) && ok;
+        } else if (!QFile::remove(path)) {
+            // Windows directory links need rmdir(), which removes only the link itself.
+            ok = QDir().rmdir(path) && ok;
+        }
+    }
+    return QDir().rmdir(dirPath) && ok;
+}
+
+} // namespace
+
+bool AppController::ensurePrivateDir(const QString& dirPath) {
+    if (dirPath.isEmpty()) return false;
+    QDir().mkpath(dirPath);
+    // Check before chmod so that a link's target is never touched.
+    const QFileInfo fi(dirPath);
+    if (isLinkLike(fi) || !fi.isDir()) return false;
+#ifdef Q_OS_UNIX
+    if (fi.ownerId() != static_cast<uint>(::geteuid())) return false;
+    QFile::setPermissions(dirPath, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+#endif
+    return isPrivateRealDir(QFileInfo(dirPath));
+}
+
+void AppController::cleanupOldShareTempDirs(const QString& rootShareDir, qint64 maxAgeSecs) {
+    if (!isPrivateRealDir(QFileInfo(rootShareDir))) return;
+
+    // Must match the session directory names shareItems() creates.
+    static const QRegularExpression sessionNameRe(QStringLiteral("^[0-9a-f]{12}$"));
+    const QDateTime cutoff = QDateTime::currentDateTimeUtc().addSecs(-maxAgeSecs);
+    const auto entries = QDir(rootShareDir).entryInfoList(
+        QDir::Dirs | QDir::NoSymLinks | QDir::NoDotAndDotDot);
+    for (const QFileInfo& entry : entries) {
+        if (!isPrivateRealDir(entry)) continue;
+        if (!sessionNameRe.match(entry.fileName()).hasMatch()) continue;
         if (entry.lastModified().toUTC() < cutoff) {
-            QDir(entry.absoluteFilePath()).removeRecursively();
+            removeDirTreeNoFollow(entry.absoluteFilePath());
         }
     }
 }
 
-} // namespace
+void AppController::cleanupLegacyShareTempDir(const QString& legacyRoot, qint64 maxAgeSecs) {
+    // The root is checked and then used by path, so nobody may be able to swap it in between.
+    if (!othersCannotReplaceEntriesIn(QFileInfo(legacyRoot).absolutePath())) return;
+    cleanupOldShareTempDirs(legacyRoot, maxAgeSecs);
+    QDir().rmdir(legacyRoot);
+}
 
 void AppController::shareItem(const QVariantMap& item) {
     if (item.isEmpty()) return;
@@ -1825,13 +1897,18 @@ void AppController::shareItems(const QVariantList& items) {
     QPointer<AppController> self(this);
 
     (void)QtConcurrent::run([self, sources, hwnd, mediaProvider]() {
-        const QString shareRoot = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
-            + QStringLiteral("/Picasa4EvaShare");
-        cleanupOldShareTempDirs(shareRoot);
+        const QString shareRoot = QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
+            + QStringLiteral("/Share");
+        QString sessionDir;
+        if (ensurePrivateDir(shareRoot)) {
+            cleanupOldShareTempDirs(shareRoot);
+            sessionDir = shareRoot + QStringLiteral("/")
+                + QUuid::createUuid().toString(QUuid::Id128).left(12);
+            if (!ensurePrivateDir(sessionDir)) sessionDir.clear();
+        }
 
-        const QString sessionDir = shareRoot + QStringLiteral("/")
-            + QUuid::createUuid().toString(QUuid::Id128).left(12);
-        QDir().mkpath(sessionDir);
+        cleanupLegacyShareTempDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation)
+                                  + QStringLiteral("/Picasa4EvaShare"));
 
         QStringList preparedPaths;
         preparedPaths.reserve(sources.size());
@@ -1840,6 +1917,7 @@ void AppController::shareItems(const QVariantList& items) {
 
         for (const ShareSourceItem& src : sources) {
             if (src.mediaType == 0) {
+                if (sessionDir.isEmpty()) continue;
                 const MediaEditParams params = parseShareEditParams(src.editStackJson, src.rotation);
                 QImage img;
                 if (mediaProvider) {
