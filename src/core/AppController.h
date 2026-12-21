@@ -195,6 +195,10 @@ public:
     Q_INVOKABLE void emailItems(const QVariantList& items);
     Q_INVOKABLE void shareItem(const QVariantMap& item);
     Q_INVOKABLE void shareItems(const QVariantList& items);
+    // Share staging helpers; static so they can be unit-tested.
+    static bool ensurePrivateDir(const QString& dirPath);
+    static void cleanupOldShareTempDirs(const QString& rootShareDir, qint64 maxAgeSecs = 24 * 3600);
+    static void cleanupLegacyShareTempDir(const QString& legacyRoot, qint64 maxAgeSecs = 24 * 3600);
     Q_INVOKABLE QVariantMap getMediaMetadata(const QString& fullPath, int mediaType);
 
     // Selection Tray
