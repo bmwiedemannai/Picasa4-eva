@@ -80,6 +80,18 @@ jobs:
           cp -a "$QT_ROOT/plugins/"* "$PKG_DIR/opt/picasa4-eva/plugins/"
           cp -a "$QT_ROOT/qml/"* "$PKG_DIR/opt/picasa4-eva/qml/"
 
+          mkdir -p "$PKG_DIR/usr/share/doc/picasa4-eva/licenses/qt"
+          cp LICENSE "$PKG_DIR/usr/share/doc/picasa4-eva/LICENSE"
+          cp THIRD-PARTY-NOTICES.txt "$PKG_DIR/usr/share/doc/picasa4-eva/THIRD-PARTY-NOTICES.txt"
+          chmod 0644 "$PKG_DIR/usr/share/doc/picasa4-eva/LICENSE" "$PKG_DIR/usr/share/doc/picasa4-eva/THIRD-PARTY-NOTICES.txt"
+          for cand in "$QT_ROOT/../../Licenses" "$QT_ROOT/../Licenses" "$QT_ROOT/Licenses"; do
+            if [ -d "$cand" ]; then
+              cp -a "$cand/." "$PKG_DIR/usr/share/doc/picasa4-eva/licenses/qt/"
+              echo "Copied Qt license files from $cand"
+              break
+            fi
+          done
+
           cat << 'EOF' > "$PKG_DIR/opt/picasa4-eva/qt.conf"
           [Paths]
           Prefix = /opt/picasa4-eva

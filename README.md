@@ -68,3 +68,11 @@ cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
 ```
 *(Requires Qt 6.5+ with `Quick`, `QuickControls2`, `Sql`, `Concurrent`, `Multimedia`, and `Network`. Installing `ffmpeg`/`ffprobe` is recommended for Linux video thumbnails & metadata.)*
+
+---
+
+## License
+Picasa 4 (ever) is licensed under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)**. See [LICENSE](LICENSE) for the full text.
+
+Release packages dynamically link and redistribute third-party components (Qt 6, FFmpeg via Qt Multimedia, and on Windows the MSVC runtime). See [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) for details and source code links.
+

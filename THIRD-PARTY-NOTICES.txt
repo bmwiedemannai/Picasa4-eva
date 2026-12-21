@@ -1,0 +1,55 @@
+Picasa 4 (ever) — Third-Party Software Notices
+==============================================
+
+Picasa 4 (ever) itself is licensed under the GNU General Public License,
+version 3 or (at your option) any later version (GPL-3.0-or-later).
+See the accompanying LICENSE file or https://www.gnu.org/licenses/gpl-3.0.html.
+
+Prebuilt release packages dynamically link against and/or redistribute the
+following third-party components:
+
+-------------------------------------------------------------------------------
+1. Qt 6 (Core, Gui, Qml, Quick, QuickControls2, Sql, Concurrent, Multimedia,
+   Network, image formats, and Qt5Compat)
+-------------------------------------------------------------------------------
+Copyright (C) The Qt Company Ltd. and other contributors.
+License: GNU Lesser General Public License v3.0 (LGPL-3.0-only) /
+         GNU General Public License v2.0 or v3.0 (and commercial licenses).
+Website: https://www.qt.io/
+Source:  https://download.qt.io/archive/qt/6.8/6.8.1/
+
+Qt libraries are dynamically linked and may be replaced by compatible versions
+in accordance with the terms of the LGPL. Full Qt license texts and third-party
+notices bundled with the Qt installation are included in the accompanying
+"licenses" directory of official release packages.
+
+-------------------------------------------------------------------------------
+2. FFmpeg (bundled via Qt Multimedia)
+-------------------------------------------------------------------------------
+Copyright (C) the FFmpeg developers.
+License: GNU Lesser General Public License v2.1 or later (LGPL-2.1-or-later).
+         (Qt's prebuilt Qt Multimedia FFmpeg backend is built under LGPL terms.)
+Website: https://ffmpeg.org/
+Source:  https://ffmpeg.org/download.html
+         (See also Qt's FFmpeg build & third-party attribution files in the
+          accompanying "licenses" directory of official release packages.)
+
+FFmpeg libraries are dynamically linked and may be replaced by compatible
+versions in accordance with the terms of the LGPL.
+
+-------------------------------------------------------------------------------
+3. Microsoft Visual C++ Runtime (Windows release packages only)
+-------------------------------------------------------------------------------
+Copyright (C) Microsoft Corporation.
+Redistributed via windeployqt (--compiler-runtime) under the Microsoft
+Software License Terms for Visual Studio / Visual C++ Redistributable.
+Info: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
+
+-------------------------------------------------------------------------------
+4. OpenStreetMap Tiles (fetched at runtime only; not bundled)
+-------------------------------------------------------------------------------
+Map imagery displayed in the Location inspector and Map View is retrieved
+online from OpenStreetMap tile servers.
+Copyright (C) OpenStreetMap contributors.
+License: Open Database License (ODbL)
+Info: https://www.openstreetmap.org/copyright
