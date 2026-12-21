@@ -54,22 +54,32 @@ jobs:
           windeployqt --release --qmldir qml --no-translations --compiler-runtime dist/Picasa4-eva/Picasa4-eva.exe
           Copy-Item LICENSE, THIRD-PARTY-NOTICES.txt -Destination dist/Picasa4-eva/
           New-Item -ItemType Directory -Force -Path dist/Picasa4-eva/licenses/qt | Out-Null
-          $qtLicenseCandidates = @(
-            (Join-Path $env:Qt6_DIR "..\..\Licenses"),
-            (Join-Path $env:Qt6_DIR "..\Licenses"),
-            (Join-Path $env:Qt6_DIR "Licenses")
-          )
+          $qtRoot = $env:QT_ROOT_DIR
+          if (-not $qtRoot) { $qtRoot = $env:Qt6_DIR }
+          if (-not $qtRoot) {
+            $windeployqtBin = (Get-Command windeployqt -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source)
+            if ($windeployqtBin) {
+              $qtRoot = Split-Path -Parent (Split-Path -Parent $windeployqtBin)
+            }
+          }
           $copiedQtLicenses = $false
-          foreach ($cand in $qtLicenseCandidates) {
-            if (Test-Path $cand) {
-              Copy-Item -Path (Join-Path $cand "*") -Destination dist/Picasa4-eva/licenses/qt/ -Recurse -Force
-              Write-Host "Copied Qt license files from $cand"
-              $copiedQtLicenses = $true
-              break
+          if ($qtRoot) {
+            $qtLicenseCandidates = @(
+              (Join-Path $qtRoot "..\..\Licenses"),
+              (Join-Path $qtRoot "..\Licenses"),
+              (Join-Path $qtRoot "Licenses")
+            )
+            foreach ($cand in $qtLicenseCandidates) {
+              if (Test-Path $cand) {
+                Copy-Item -Path (Join-Path $cand "*") -Destination dist/Picasa4-eva/licenses/qt/ -Recurse -Force
+                Write-Host "Copied Qt license files from $cand"
+                $copiedQtLicenses = $true
+                break
+              }
             }
           }
           if (-not $copiedQtLicenses) {
-            Write-Warning "Could not locate Qt Licenses directory relative to Qt6_DIR=$env:Qt6_DIR"
+            Write-Warning "Could not locate Qt Licenses directory relative to qtRoot=$qtRoot"
           }
           Compress-Archive -Path dist/Picasa4-eva/* -DestinationPath Picasa4-eva-Windows-x64.zip -Force
 

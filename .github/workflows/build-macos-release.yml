@@ -53,13 +53,16 @@ jobs:
           cp -R "$APP_BUNDLE" dist/dmg/
           cp LICENSE dist/dmg/LICENSE
           cp THIRD-PARTY-NOTICES.txt dist/dmg/THIRD-PARTY-NOTICES.txt
-          for cand in "${{ env.Qt6_DIR }}/../../Licenses" "${{ env.Qt6_DIR }}/../Licenses" "${{ env.Qt6_DIR }}/Licenses"; do
-            if [ -d "$cand" ]; then
-              cp -R "$cand/." dist/dmg/licenses/qt/
-              echo "Copied Qt license files from $cand"
-              break
-            fi
-          done
+          QT_ROOT="${QT_ROOT_DIR:-${Qt6_DIR:-}}"
+          if [ -n "$QT_ROOT" ]; then
+            for cand in "$QT_ROOT/../../Licenses" "$QT_ROOT/../Licenses" "$QT_ROOT/Licenses"; do
+              if [ -d "$cand" ]; then
+                cp -R "$cand/." dist/dmg/licenses/qt/
+                echo "Copied Qt license files from $cand"
+                break
+              fi
+            done
+          fi
           ln -s /Applications dist/dmg/Applications
 
           hdiutil create \
