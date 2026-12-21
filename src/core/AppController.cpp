@@ -565,17 +565,37 @@ void AppController::createAlbumFromSelection(const QString& name) {
     reloadLibrary();
 }
 
+namespace {
+bool isValidSingleFolderName(const QString& name);
+
+// Windows silently drops a trailing '.'; parts of the app treat '\' as a separator everywhere.
+bool isValidFolderRenameTarget(const QString& name) {
+#ifdef Q_OS_WIN
+    return isValidSingleFolderName(name) && !name.endsWith(QLatin1Char('.'));
+#else
+    return !name.isEmpty() && name != QLatin1String(".") && name != QLatin1String("..") &&
+           !name.contains(QLatin1Char('/')) && !name.contains(QLatin1Char('\\')) && !name.contains(QChar(0));
+#endif
+}
+}
+
 // Renames an album in SQLite or a disk folder both on disk and in SQLite:
 // 1. For folder collections whose target path changed, checks for destination collisions, suppresses
 //    watchers and calls `unwatchTree` to release directory handles, and renames the directory on disk
 //    (restoring watchers on failure).
 // 2. Updates the collection name/path in SQLite, refreshes watchers, and reloads the library.
+// 3. If the SQLite update fails after the directory was renamed, renames the directory back.
 void AppController::renameCollection(qint64 collectionId, const QString& collectionType, const QString& sourcePath, const QString& newName) {
     QString trimmed = newName.trimmed();
     if (trimmed.isEmpty() || collectionId <= 0) return;
 
     QString newSourcePath;
     if (collectionType == "folder" && !sourcePath.isEmpty()) {
+        if (!isValidFolderRenameTarget(trimmed)) {
+            m_statusText = tr("Invalid folder name or parent directory.");
+            emit statusTextChanged();
+            return;
+        }
         QFileInfo fi(sourcePath);
         QDir parentDir = fi.dir();
         QString targetPath = QDir::cleanPath(parentDir.absoluteFilePath(trimmed));
@@ -609,6 +629,19 @@ void AppController::renameCollection(qint64 collectionId, const QString& collect
         emit watchedFoldersChanged();
         m_scanner->refreshWatchers();
         reloadLibrary();
+    } else if (!newSourcePath.isEmpty()) {
+        const QString oldPath = QDir::cleanPath(sourcePath);
+        if (m_scanner) m_scanner->setWatchSuppressed(true);
+        const bool restored = !QFileInfo::exists(oldPath) && QDir().rename(newSourcePath, oldPath);
+        if (m_scanner) {
+            m_scanner->refreshWatchers();
+            m_scanner->setWatchSuppressed(false);
+        }
+        m_statusText = restored
+            ? tr("Failed to update the library database; the folder was not renamed")
+            : tr("Failed to update the library database and could not undo the rename on disk: the folder is now \"%1\". Rescan to update the library.")
+                  .arg(QDir::toNativeSeparators(newSourcePath));
+        emit statusTextChanged();
     } else {
         m_statusText = tr("Failed to update collection name in database");
         emit statusTextChanged();
