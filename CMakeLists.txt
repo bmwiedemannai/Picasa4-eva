@@ -21,7 +21,7 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS
 
 qt_standard_project_setup(REQUIRES 6.5)
 
-qt_add_executable(Picasa4-eva
+set(PICASA4EVA_SOURCES
     src/main.cpp
     src/db/DatabaseManager.h
     src/db/DatabaseManager.cpp
@@ -56,6 +56,8 @@ qt_add_executable(Picasa4-eva
     src/core/AppController.h
     src/core/AppController.cpp
 )
+
+qt_add_executable(Picasa4-eva ${PICASA4EVA_SOURCES})
 
 qt_add_qml_module(Picasa4-eva
     URI Picasa4Eva
@@ -138,4 +140,11 @@ if(NOT WIN32)
     set_target_properties(Picasa4-eva PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
     )
+endif()
+
+option(PICASA4EVA_BUILD_TESTS "Build unit tests" OFF)
+if(PICASA4EVA_BUILD_TESTS)
+    enable_testing()
+    find_package(Qt6 REQUIRED COMPONENTS Test)
+    add_subdirectory(tests)
 endif()
