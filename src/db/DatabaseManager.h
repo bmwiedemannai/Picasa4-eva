@@ -119,6 +119,7 @@ public:
 
     // Collections
     qint64 upsertFolderCollection(const QString& folderPath, const QString& name, qint64 displayDate);
+    qint64 findFolderCollection(const QString& folderPath);
     qint64 createAlbum(const QString& name, const QString& description = {});
     QVector<CollectionRecord> getCollections(bool includeHidden = false, int sortMode = 0, bool reverseSort = false);
     QHash<qint64, FilteredCollectionCount> getFilteredCollectionCounts(const QString& searchFilter,
@@ -141,6 +142,7 @@ public:
     bool hasFingerprint(const QString& fingerprint, qint64 fileSize);
     int removeMissingMediaInFolder(qint64 folderCollectionId, const QSet<QString>& existingFilenames);
     int markMissingFoldersUnderRoot(const QString& rootPath, const QSet<QString>& existingDirPaths);
+    int reattachMissingMediaToFreshCopies();
     QVector<MediaRecord> getMediaForCollection(qint64 collectionId, const QString& collectionType,
                                                const QString& searchFilter = {}, bool starredOnly = false,
                                                bool showHidden = false, int sortMode = 0, bool sortDesc = false,
@@ -171,7 +173,9 @@ public:
 private:
     QSqlDatabase openConnection(const QString& connectionName);
     bool runMigrations(QSqlDatabase& db);
-    qint64 upsertMediaItemUnlocked(QSqlDatabase& db, const MediaRecord& item);
+    struct GoneFileCheck;
+    void probeReattachCandidates(const QVector<MediaRecord>& items, GoneFileCheck& gone);
+    qint64 upsertMediaItemUnlocked(QSqlDatabase& db, const MediaRecord& item, const GoneFileCheck& gone);
 
     QString m_dbPath;
     bool m_schemaIncompatible = false;

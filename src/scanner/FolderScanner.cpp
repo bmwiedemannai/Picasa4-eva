@@ -251,6 +251,7 @@ void FolderScanner::scanFolderAsync(const QString& rootPath, bool watchAlways, b
 
 void FolderScanner::scanDirectoryTree(const QString& rootPath, bool deepScan) {
     int changedCount = 0;
+    int markedMissing = 0;
     int processedItems = 0;
     QElapsedTimer progressTimer;
     progressTimer.start();
@@ -305,7 +306,16 @@ void FolderScanner::scanDirectoryTree(const QString& rootPath, bool deepScan) {
             }
         }
 
-        if (mediaFiles.isEmpty()) continue;
+        if (mediaFiles.isEmpty()) {
+            const qint64 emptiedColId = m_db->findFolderCollection(dirPath);
+            if (emptiedColId > 0) {
+                const QFileInfo dirInfo(dirPath);
+                if (dirInfo.isDir() && dirInfo.isReadable()) {
+                    markedMissing += m_db->removeMissingMediaInFolder(emptiedColId, {});
+                }
+            }
+            continue;
+        }
 
         qint64 colId = m_db->upsertFolderCollection(dirPath, dir.dirName(), newestMtime);
         if (colId < 0) continue;
@@ -425,7 +435,8 @@ void FolderScanner::scanDirectoryTree(const QString& rootPath, bool deepScan) {
         }
 
         const int removedInFolder = m_db->removeMissingMediaInFolder(colId, existingNames);
-        changedCount += upsertedInFolder + removedInFolder;
+        changedCount += upsertedInFolder;
+        markedMissing += removedInFolder;
 
         if ((upsertedInFolder > 0 || removedInFolder > 0 || deepScan) && captureDateCount > 0) {
             const qint64 avgCaptureDate = static_cast<qint64>(qRound64(sumCaptureDate / captureDateCount));
@@ -434,7 +445,12 @@ void FolderScanner::scanDirectoryTree(const QString& rootPath, bool deepScan) {
     }
 
     if (m_cancelRequested.load(std::memory_order_acquire)) return;
-    changedCount += m_db->markMissingFoldersUnderRoot(cleanRoot, existingDirSet);
+    markedMissing += m_db->markMissingFoldersUnderRoot(cleanRoot, existingDirSet);
+    changedCount += markedMissing;
+
+    if (markedMissing > 0 || deepScan || !m_reconciledOnce.exchange(true, std::memory_order_acq_rel)) {
+        changedCount += m_db->reattachMissingMediaToFreshCopies();
+    }
     emit scanFinished(changedCount, deepScan);
 }
 

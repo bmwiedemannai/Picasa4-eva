@@ -8,6 +8,11 @@
 #include <QFileInfo>
 #include <QThread>
 #include <QDebug>
+#include <QHash>
+
+#include <algorithm>
+#include <filesystem>
+#include <system_error>
 
 DatabaseManager::DatabaseManager(QObject* parent) : QObject(parent) {}
 
@@ -334,6 +339,15 @@ bool DatabaseManager::hasFingerprint(const QString& fingerprint, qint64 fileSize
     q.bindValue(":fp", fingerprint);
     q.bindValue(":fs", fileSize);
     return q.exec() && q.next();
+}
+
+qint64 DatabaseManager::findFolderCollection(const QString& folderPath) {
+    QSqlDatabase db = openConnection("read");
+    QSqlQuery q(db);
+    q.prepare("SELECT id FROM collections WHERE type = 'folder' AND source_path = :p");
+    q.bindValue(":p", QDir::cleanPath(folderPath));
+    if (q.exec() && q.next()) return q.value(0).toLongLong();
+    return -1;
 }
 
 qint64 DatabaseManager::upsertFolderCollection(const QString& folderPath, const QString& name, qint64 displayDate) {
@@ -739,7 +753,85 @@ bool DatabaseManager::setCollectionHidden(qint64 collectionId, bool hidden) {
     return q.exec();
 }
 
-qint64 DatabaseManager::upsertMediaItemUnlocked(QSqlDatabase& db, const MediaRecord& item) {
+// Whether an indexed file has really left the disk; any doubt (offline or empty root, I/O error) means "not gone".
+// probe() touches the disk and must run without the write lock; isGone() only reads the remembered verdicts.
+struct DatabaseManager::GoneFileCheck {
+    bool probe(QSqlDatabase& db, const QString& path) {
+        const auto known = verdicts.constFind(path);
+        if (known != verdicts.constEnd()) return known.value();
+        const bool gone = isUnderOnlineRoots(db, path) && isDefinitelyAbsent(path);
+        verdicts.insert(path, gone);
+        return gone;
+    }
+
+    bool isGone(const QString& path) const { return verdicts.value(path, false); }
+
+private:
+    static bool isDefinitelyAbsent(const QString& path) {
+        std::error_code ec;
+        const auto st = std::filesystem::status(QFileInfo(path).filesystemFilePath(), ec);
+        return st.type() == std::filesystem::file_type::not_found;
+    }
+
+    bool isUnderOnlineRoots(QSqlDatabase& db, const QString& path) {
+        if (!rootsLoaded) {
+            rootsLoaded = true;
+            QSqlQuery q(db);
+            if (q.exec("SELECT path FROM watched_folders")) {
+                while (q.next()) {
+                    const QString root = QDir::cleanPath(q.value(0).toString());
+                    if (!root.isEmpty()) roots.push_back({root, -1});
+                }
+            }
+        }
+        bool underWatchedRoot = false;
+        for (Root& r : roots) {
+            const QString prefix = r.path.endsWith('/') ? r.path : (r.path + '/');
+            if (path.compare(r.path, Qt::CaseInsensitive) != 0 && !path.startsWith(prefix, Qt::CaseInsensitive)) continue;
+            if (r.online < 0) {
+                const QDir dir(r.path);
+                r.online = (dir.exists() && !dir.isEmpty()) ? 1 : 0;
+            }
+            if (r.online == 0) return false;
+            underWatchedRoot = true;
+        }
+        return underWatchedRoot;
+    }
+
+    struct Root {
+        QString path;
+        int online = -1; // -1 = not probed yet
+    };
+    bool rootsLoaded = false;
+    QVector<Root> roots;
+    QHash<QString, bool> verdicts;
+};
+
+// Must probe the same candidates, in the same order, as the query in upsertMediaItemUnlocked()
+void DatabaseManager::probeReattachCandidates(const QVector<MediaRecord>& items, GoneFileCheck& gone) {
+    QSqlDatabase db = openConnection("read");
+    QSqlQuery known(db);
+    known.prepare("SELECT 1 FROM media_items WHERE full_path = :fp");
+    QSqlQuery cand(db);
+    cand.prepare(R"(
+        SELECT full_path FROM media_items
+        WHERE file_fingerprint = :fpHash AND file_size = :fs
+        ORDER BY (filename = :fn) DESC, (file_mtime = :fm) DESC, id ASC LIMIT 64
+    )");
+    for (const MediaRecord& item : items) {
+        if (item.fileFingerprint.isEmpty()) continue;
+        known.bindValue(":fp", item.fullPath);
+        if (!known.exec() || known.next()) continue;
+        cand.bindValue(":fpHash", item.fileFingerprint);
+        cand.bindValue(":fs", item.fileSize);
+        cand.bindValue(":fn", item.filename);
+        cand.bindValue(":fm", item.fileMtime);
+        if (!cand.exec()) continue;
+        while (cand.next()) gone.probe(db, cand.value(0).toString());
+    }
+}
+
+qint64 DatabaseManager::upsertMediaItemUnlocked(QSqlDatabase& db, const MediaRecord& item, const GoneFileCheck& gone) {
     // 1. Check if this exact full_path already exists
     {
         QSqlQuery chk(db);
@@ -788,18 +880,29 @@ qint64 DatabaseManager::upsertMediaItemUnlocked(QSqlDatabase& db, const MediaRec
         }
     }
 
-    // 2. If not found by path, try to re-attach a soft-deleted (missing) record with the same content fingerprint + size
+    // 2. If not found by path, try to re-attach a record with the same content fingerprint + size whose file is gone
     if (!item.fileFingerprint.isEmpty()) {
         QSqlQuery match(db);
         match.prepare(R"(
-            SELECT id FROM media_items
-            WHERE is_missing = 1 AND file_fingerprint = :fpHash AND file_size = :fs
-            ORDER BY id ASC LIMIT 1
+            SELECT id, full_path FROM media_items
+            WHERE file_fingerprint = :fpHash AND file_size = :fs
+            ORDER BY (filename = :fn) DESC, (file_mtime = :fm) DESC, id ASC LIMIT 64
         )");
         match.bindValue(":fpHash", item.fileFingerprint);
         match.bindValue(":fs", item.fileSize);
-        if (match.exec() && match.next()) {
-            qint64 matchedId = match.value(0).toLongLong();
+        match.bindValue(":fn", item.filename);
+        match.bindValue(":fm", item.fileMtime);
+        qint64 matchedId = -1;
+        if (match.exec()) {
+            while (match.next()) {
+                if (gone.isGone(match.value(1).toString())) {
+                    matchedId = match.value(0).toLongLong();
+                    break;
+                }
+            }
+        }
+        match.finish();
+        if (matchedId > 0) {
             QSqlQuery reattach(db);
             reattach.prepare(R"(
                 UPDATE media_items SET
@@ -867,19 +970,23 @@ qint64 DatabaseManager::upsertMediaItemUnlocked(QSqlDatabase& db, const MediaRec
 }
 
 qint64 DatabaseManager::upsertMediaItem(const MediaRecord& item) {
+    GoneFileCheck gone;
+    probeReattachCandidates({item}, gone);
     QMutexLocker lock(&m_writeMutex);
     QSqlDatabase db = openConnection("write");
-    return upsertMediaItemUnlocked(db, item);
+    return upsertMediaItemUnlocked(db, item, gone);
 }
 
 int DatabaseManager::upsertMediaItemsBatch(const QVector<MediaRecord>& items) {
     if (items.isEmpty()) return 0;
+    GoneFileCheck gone;
+    probeReattachCandidates(items, gone);
     QMutexLocker lock(&m_writeMutex);
     QSqlDatabase db = openConnection("write");
     const bool inTx = db.transaction();
     int written = 0;
     for (const auto& item : items) {
-        if (upsertMediaItemUnlocked(db, item) > 0) {
+        if (upsertMediaItemUnlocked(db, item, gone) > 0) {
             ++written;
         }
     }
@@ -975,6 +1082,150 @@ int DatabaseManager::markMissingFoldersUnderRoot(const QString& rootPath, const 
     }
     if (inTx) db.commit();
     return affectedTotal;
+}
+
+int DatabaseManager::reattachMissingMediaToFreshCopies() {
+    struct Orphan {
+        qint64 id = 0;
+        QString fullPath;
+        QString filename;
+        QString fileFingerprint;
+        qint64 fileSize = 0;
+        qint64 fileMtime = 0;
+    };
+    QVector<Orphan> orphans;
+    {
+        QSqlDatabase rdb = openConnection("read");
+        QSqlQuery q(rdb);
+        if (q.exec(R"(
+            SELECT m.id, m.full_path, m.filename, m.file_fingerprint, m.file_size, m.file_mtime FROM media_items m
+            WHERE m.is_missing = 1 AND m.file_fingerprint != ''
+              AND (m.is_starred != 0 OR m.is_hidden != 0 OR m.rotation != 0
+                   OR COALESCE(m.edit_stack_json, '') NOT IN ('', '{}')
+                   OR EXISTS (SELECT 1 FROM collection_members cm WHERE cm.media_id = m.id))
+              AND EXISTS (SELECT 1 FROM media_items f WHERE f.file_fingerprint = m.file_fingerprint
+                          AND f.file_size = m.file_size AND f.file_mtime = m.file_mtime AND f.is_missing = 0)
+        )")) {
+            while (q.next()) {
+                orphans.push_back({q.value(0).toLongLong(), q.value(1).toString(), q.value(2).toString(),
+                                   q.value(3).toString(), q.value(4).toLongLong(), q.value(5).toLongLong()});
+            }
+        }
+    }
+    if (orphans.isEmpty()) return 0;
+    // Sorted here rather than in SQL so the query only walks the partial index of missing rows
+    std::sort(orphans.begin(), orphans.end(), [](const Orphan& a, const Orphan& b) { return a.id < b.id; });
+
+    // file_mtime must match too: the fingerprint covers only the size and the first and last 64 KB
+    static const QString untouchedDuplicate = QStringLiteral(R"(
+        f.file_fingerprint = :fpHash AND f.file_size = :fs AND f.file_mtime = :fm AND f.is_missing = 0
+        AND COALESCE(f.is_starred, 0) = 0 AND COALESCE(f.is_hidden, 0) = 0 AND COALESCE(f.rotation, 0) = 0
+        AND COALESCE(f.edit_stack_json, '') IN ('', '{}')
+        AND NOT EXISTS (SELECT 1 FROM collection_members cm WHERE cm.media_id = f.id)
+    )");
+    QSqlDatabase rdb = openConnection("read");
+    GoneFileCheck gone;
+    int reattached = 0;
+    for (const Orphan& orphan : orphans) {
+        if (!gone.probe(rdb, orphan.fullPath)) continue;
+
+        qint64 freshId = 0;
+        QString freshPath;
+        {
+            QSqlQuery cand(rdb);
+            cand.prepare(QStringLiteral("SELECT f.id, f.full_path FROM media_items f WHERE ") + untouchedDuplicate +
+                         QStringLiteral(" ORDER BY (f.filename = :fn) DESC, f.id ASC LIMIT 64"));
+            cand.bindValue(":fpHash", orphan.fileFingerprint);
+            cand.bindValue(":fs", orphan.fileSize);
+            cand.bindValue(":fm", orphan.fileMtime);
+            cand.bindValue(":fn", orphan.filename);
+            if (cand.exec()) {
+                while (cand.next()) {
+                    if (QFileInfo::exists(cand.value(1).toString())) {
+                        freshId = cand.value(0).toLongLong();
+                        freshPath = cand.value(1).toString();
+                        break;
+                    }
+                }
+            }
+        }
+        if (freshId <= 0) continue;
+
+        // The disk was probed unlocked: lock per record and re-check in SQL that neither record changed
+        QMutexLocker lock(&m_writeMutex);
+        QSqlDatabase db = openConnection("write");
+        if (!db.transaction()) continue;
+
+        QVariantList fresh;
+        {
+            QSqlQuery sel(db);
+            sel.prepare(QStringLiteral(R"(
+                SELECT f.id, f.folder_collection_id, f.filename, f.full_path, f.file_mtime, f.media_type, f.width,
+                       f.height, f.date_taken, f.has_gps, f.gps_lat, f.gps_lon, f.metadata_json
+                FROM media_items f
+                WHERE f.id = :fid AND f.full_path = :fpath AND )") + untouchedDuplicate + QStringLiteral(R"(
+                  AND EXISTS (SELECT 1 FROM media_items m
+                              WHERE m.id = :mid AND m.is_missing = 1 AND m.full_path = :mpath)
+            )"));
+            sel.bindValue(":fid", freshId);
+            sel.bindValue(":fpath", freshPath);
+            sel.bindValue(":fpHash", orphan.fileFingerprint);
+            sel.bindValue(":fs", orphan.fileSize);
+            sel.bindValue(":fm", orphan.fileMtime);
+            sel.bindValue(":mid", orphan.id);
+            sel.bindValue(":mpath", orphan.fullPath);
+            if (sel.exec() && sel.next()) {
+                for (int i = 0; i < 13; ++i) fresh.push_back(sel.value(i));
+            }
+        }
+        if (fresh.isEmpty()) {
+            db.rollback();
+            continue;
+        }
+
+        QSqlQuery del(db);
+        del.prepare("DELETE FROM media_items WHERE id = :id");
+        del.bindValue(":id", fresh[0]);
+        QSqlQuery upd(db);
+        upd.prepare(R"(
+            UPDATE media_items SET
+                folder_collection_id = :fc,
+                filename = :fn,
+                full_path = :fp,
+                file_mtime = :fm,
+                media_type = :mt,
+                width = :w,
+                height = :h,
+                date_taken = :dt,
+                has_gps = :gps,
+                gps_lat = :glat,
+                gps_lon = :glon,
+                metadata_json = :mj,
+                is_missing = 0,
+                missing_since = 0
+            WHERE id = :id
+        )");
+        upd.bindValue(":fc", fresh[1]);
+        upd.bindValue(":fn", fresh[2]);
+        upd.bindValue(":fp", fresh[3]);
+        upd.bindValue(":fm", fresh[4]);
+        upd.bindValue(":mt", fresh[5]);
+        upd.bindValue(":w", fresh[6]);
+        upd.bindValue(":h", fresh[7]);
+        upd.bindValue(":dt", fresh[8]);
+        upd.bindValue(":gps", fresh[9]);
+        upd.bindValue(":glat", fresh[10]);
+        upd.bindValue(":glon", fresh[11]);
+        upd.bindValue(":mj", fresh[12]);
+        upd.bindValue(":id", orphan.id);
+        if (del.exec() && del.numRowsAffected() == 1 && upd.exec() && upd.numRowsAffected() == 1 && db.commit()) {
+            ++reattached;
+        } else {
+            qWarning() << "reattachMissingMediaToFreshCopies failed:" << del.lastError().text() << upd.lastError().text();
+            db.rollback();
+        }
+    }
+    return reattached;
 }
 
 QVector<MediaRecord> DatabaseManager::getMediaForCollection(qint64 collectionId, const QString& collectionType,
