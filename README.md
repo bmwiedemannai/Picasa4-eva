@@ -5,6 +5,8 @@
 An unapologetically fast, local-first, cross-platform photo & video library manager built with **C++20**, **Qt 6 (Qt Quick / QML)**, and **SQLite**, designed to handle your 6 TB hoard of blurry concert photos, screenshots of Wi-Fi passwords, and accidental pocket videos without begging for a monthly cloud subscription.
 
 > **Clean-Room & AI-Built:** Nothing has been reverse-engineered to build this—everything is written from scratch using fresh AI prompts to bring back that classic Picasa spirit.
+>
+> Not affiliated with Google LLC.
 
 ![Picasa 4 (ever) Screenshot](resources/screenshot.png)
 
@@ -13,7 +15,7 @@ An unapologetically fast, local-first, cross-platform photo & video library mana
 ## What Can This Thing Actually Do?
 
 ### 1. Indexes Everything (Even That Weird Video Codec From 2009)
-- **All Photos & Videos:** Indexes JPEG, PNG, WebP, GIF, TIFF, BMP, **`.heic` / `.heif`** (via native Windows WIC & Shell decoding, so no more mysterious white boxes), and **every video format under the sun** (`mp4`, `mov`, `mkv`, `avi`, `webm`, `hvc1`/`hevc`, `mts`, `vob`, and anything else `QMimeDatabase` recognizes as `video/*`).
+- **All Photos & Videos:** Indexes JPEG, PNG, WebP, GIF, TIFF, BMP, **`.heic` / `.heif`** (via native Windows WIC & Shell decoding, so no more mysterious white boxes — on Linux/macOS they only show up if a Qt HEIF image plugin is installed), and **every video format under the sun** (`mp4`, `mov`, `mkv`, `avi`, `webm`, `hvc1`/`hevc`, `mts`, `vob`, and anything else `QMimeDatabase` recognizes as `video/*`; video thumbnails outside Windows need `ffmpeg`). See [Platform Support](#platform-support) for the fine print.
 - **3-Tier Thumbnail Engine + Fast-Scroll Survival:** L1 RAM cache, L2 disk cache, and L3 multi-threaded decoding with cancelable requests and a separate background preload pool, so scrolling at Mach 3 won't turn your gallery into a wall of white squares.
 - **In-App Video Playback:** Double-click a video to watch it right inside the app via `QtMultimedia` with centered **Play/Pause** and **Stop** overlays and a scrub bar (plus an "Open External" escape hatch if you're feeling nostalgic for VLC).
 
@@ -47,12 +49,26 @@ An unapologetically fast, local-first, cross-platform photo & video library mana
 
 ### 6. Email Like It's 2007 (In a Good Way) & Android MTP Import
 - **Smart HTML Email Drafts (`✉ Email Selection`):** Generates a clean `.eml` compose draft starting with an editable `"Hello."`, inline thumbnail grid in the email body, and real file attachments, automatically resizing images if the total exceeds **20 MB** so your email server doesn't reject it.
-- **Import from Android (`Tools -> Import from Android...`):** Detects connected Android phones in MTP mode, checks that your **Default Import Target** (configured in Folder Manager) is writable, prompts for a new album/folder name, and copies only new photos/videos by skipping fingerprint-matched duplicates.
+- **Import from Android (`Tools -> Import from Android...`):** Detects connected Android phones in MTP mode, checks that your **Default Import Target** (configured in Folder Manager) is writable, prompts for a new album/folder name, and copies only new photos/videos by skipping fingerprint-matched duplicates. Works on Windows; on Linux only for phones already mounted via GVFS; not on macOS yet (see [Platform Support](#platform-support)).
+
+---
+
+## Platform Support
+"Cross-platform" comes with an asterisk: a few features use native Windows APIs and behave differently (or not at all) elsewhere.
+
+| | Windows | Linux | macOS |
+|---|---|---|---|
+| **HEIC / HEIF display** | Built in (Windows WIC / Shell) | Only if a Qt image plugin that reads HEIF is installed; otherwise indexed, but no picture | Only if a Qt image plugin that reads HEIF is installed; otherwise indexed, but no picture |
+| **Video thumbnails** | Windows Shell thumbnails, `ffmpeg` as fallback | Needs `ffmpeg` on `PATH`, otherwise a play-icon placeholder | Needs `ffmpeg` on `PATH`, otherwise a play-icon placeholder |
+| **Video codec / duration in Properties** | Needs `ffprobe` on `PATH` | Needs `ffprobe` on `PATH` | Needs `ffprobe` on `PATH` |
+| **Import from Android (MTP)** | Yes (Windows Portable Devices) | Only phones already mounted via GVFS (`$XDG_RUNTIME_DIR/gvfs/mtp:*`), `DCIM` folders only | Not implemented |
+| **Share...** | Native Windows Share dialog | Saves JPEG copies to a temp folder and shows them in your file manager | Saves JPEG copies to a temp folder and shows them in Finder |
+| **Live folder watching (`Scan Always`)** | One recursive native watcher per library root | One `QFileSystemWatcher` watch per directory | One `QFileSystemWatcher` watch per directory |
 
 ---
 
 ## What It Doesn't Replicate (Yet) / Roadmap
-- **Non-destructive image edits** (like *I'm Feeling Lucky*, colour/contrast tweaks, etc. persisted across exports/apps). These may come in a future version, but most people do filtering in Instagram and other garbage social media apps, so the need to do this within the app itself in 2026 isn't so important.
+- **Edits that leave the app as files.** The non-destructive edits (*I'm Feeling Lucky*, colour/contrast tweaks, rotation, etc.) live only in Picasa 4 (ever)'s SQLite database. They are applied in the viewer and baked into email drafts, shared JPEGs, HTML gallery exports and collages — but **Export Selected...** / **Export Selection Tray...** copy the untouched originals, there is no "save edited copy", and nothing is written back to the files or to sidecars, so other apps never see your edits. This may come in a future version, but most people do filtering in Instagram and other garbage social media apps, so the need to do this within the app itself in 2026 isn't so important.
 - **`.picasa.ini` files** (reading/writing classic Picasa sidecar metadata files)
 - Other functionality like making movies, burning CDs. Times have moved on. This app isn't aiming to be a 1:1 copy or reverse engineering of Picasa 3, but capture the "spirit" of what made Picasa3 great (the smoothness!).
 
@@ -67,7 +83,16 @@ An unapologetically fast, local-first, cross-platform photo & video library mana
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
 ```
-*(Requires Qt 6.5+ with `Quick`, `QuickControls2`, `Sql`, `Concurrent`, `Multimedia`, and `Network`. Installing `ffmpeg`/`ffprobe` is recommended for Linux video thumbnails & metadata.)*
+*(Requires CMake 3.25+, a C++20 compiler, and Qt 6.5+ with `Quick`, `QuickControls2`, `Sql`, `Concurrent`, `Multimedia`, `Network`, and `LinguistTools` (part of Qt Tools; needed at build time for the translations). Qt's `qtimageformats` module adds WebP/TIFF decoding. Installing `ffmpeg`/`ffprobe` is needed for video thumbnails on Linux/macOS and for video codec/duration details everywhere.)*
+
+## Running the Tests
+There is a small Qt Test suite in `tests/`. It is off by default (so a normal build doesn't need the Qt `Test` module); turn it on with one option:
+```bash
+cmake -B build-tests -G Ninja -DPICASA4EVA_BUILD_TESTS=ON
+cmake --build build-tests --parallel
+ctest --test-dir build-tests --output-on-failure
+```
+The tests are headless (`QT_QPA_PLATFORM=offscreen`) and only touch temporary directories. Every `tests/tst_*.cpp` file is picked up automatically as its own test executable.
 
 ---
 

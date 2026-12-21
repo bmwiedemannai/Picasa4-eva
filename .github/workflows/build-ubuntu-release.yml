@@ -201,3 +201,42 @@ jobs:
         with:
           files: Picasa4-eva-Ubuntu-x64.deb
           generate_release_notes: true
+
+  test-ubuntu:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install System Build Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libgl1-mesa-dev libxkbcommon-dev libvulkan-dev libfontconfig1-dev libfreetype-dev libdbus-1-3
+
+      - name: Install Qt 6.8 (GCC 64-bit)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.1'
+          host: 'linux'
+          target: 'desktop'
+          arch: 'linux_gcc_64'
+          modules: 'qtimageformats qt5compat qtmultimedia'
+          cache: true
+
+      - name: Configure CMake (with tests)
+        run: |
+          cmake -B build-tests -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DPICASA4EVA_BUILD_TESTS=ON \
+            -DCMAKE_PREFIX_PATH="${QT_ROOT_DIR:-${Qt6_DIR:-}}"
+
+      - name: Build Tests
+        run: cmake --build build-tests --parallel
+
+      - name: Run Unit Tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ctest --test-dir build-tests --output-on-failure
