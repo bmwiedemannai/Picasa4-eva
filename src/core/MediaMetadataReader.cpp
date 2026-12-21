@@ -18,26 +18,29 @@
 
 namespace {
 
+constexpr int kMaxIfdEntries = 4096;
+constexpr qint64 kMaxExifAsciiLen = 1024;
+
 // Reads an unsigned 16-bit integer from `data` at `offset` using the specified TIFF byte order.
 // Returns 0 if `offset` is negative or fewer than 2 bytes remain in the buffer.
-quint16 readU16(const QByteArray& data, int offset, bool littleEndian) {
-    if (offset < 0 || offset + 2 > data.size()) return 0;
+quint16 readU16(const QByteArray& data, qint64 offset, bool littleEndian) {
+    if (offset < 0 || offset > data.size() - 2) return 0;
     const uchar* p = reinterpret_cast<const uchar*>(data.constData() + offset);
     return littleEndian ? qFromLittleEndian<quint16>(p) : qFromBigEndian<quint16>(p);
 }
 
 // Reads an unsigned 32-bit integer from `data` at `offset` using the specified TIFF byte order.
 // Returns 0 if `offset` is negative or fewer than 4 bytes remain in the buffer.
-quint32 readU32(const QByteArray& data, int offset, bool littleEndian) {
-    if (offset < 0 || offset + 4 > data.size()) return 0;
+quint32 readU32(const QByteArray& data, qint64 offset, bool littleEndian) {
+    if (offset < 0 || offset > data.size() - 4) return 0;
     const uchar* p = reinterpret_cast<const uchar*>(data.constData() + offset);
     return littleEndian ? qFromLittleEndian<quint32>(p) : qFromBigEndian<quint32>(p);
 }
 
 // Reads an 8-byte TIFF unsigned rational (32-bit numerator / 32-bit denominator) at `offset`.
 // Returns 0.0 when out of bounds or when the denominator is zero to avoid division by zero.
-double readRational(const QByteArray& data, int offset, bool littleEndian) {
-    if (offset < 0 || offset + 8 > data.size()) return 0.0;
+double readRational(const QByteArray& data, qint64 offset, bool littleEndian) {
+    if (offset < 0 || offset > data.size() - 8) return 0.0;
     quint32 num = readU32(data, offset, littleEndian);
     quint32 den = readU32(data, offset + 4, littleEndian);
     return den != 0 ? static_cast<double>(num) / static_cast<double>(den) : 0.0;
@@ -46,13 +49,13 @@ double readRational(const QByteArray& data, int offset, bool littleEndian) {
 // Reads an EXIF ASCII string tag from a 12-byte IFD entry:
 // - If `count <= 4`, the characters are stored inline in the entry's 4-byte value field (entryOffset + 8).
 // - Otherwise, the value field holds a TIFF-relative offset to the string data.
-// Clamps to buffer bounds, truncates at the first NUL byte, and trims whitespace.
-QString readAscii(const QByteArray& data, int tiffStart, int entryOffset, quint32 count, bool littleEndian) {
-    int valOffset = (count <= 4)
+// Clamps to buffer bounds and to `kMaxExifAsciiLen`, truncates at the first NUL byte, and trims whitespace.
+QString readAscii(const QByteArray& data, int tiffStart, qint64 entryOffset, quint32 count, bool littleEndian) {
+    const qint64 valOffset = (count <= 4)
         ? (entryOffset + 8)
-        : (tiffStart + static_cast<int>(readU32(data, entryOffset + 8, littleEndian)));
+        : (static_cast<qint64>(tiffStart) + readU32(data, entryOffset + 8, littleEndian));
     if (valOffset < 0 || valOffset >= data.size()) return {};
-    int len = qMin(static_cast<int>(count), data.size() - valOffset);
+    const qint64 len = qMin(qMin<qint64>(count, kMaxExifAsciiLen), static_cast<qint64>(data.size()) - valOffset);
     QByteArray raw = data.mid(valOffset, len);
     int nul = raw.indexOf('\0');
     if (nul >= 0) raw.truncate(nul);
@@ -66,16 +69,16 @@ QString readAscii(const QByteArray& data, int tiffStart, int entryOffset, quint3
 //    exposure settings (shutter speed, aperture, ISO, focal length / 35mm equiv), and
 //    fallback pixel dimensions (PixelXDimension/PixelYDimension) into `out`.
 // 3. Captures relative offsets to the Exif (0x8769) and GPS (0x8825) sub-IFDs for the caller.
-void parseIfd(const QByteArray& data, int tiffStart, int ifdRelOffset, bool littleEndian,
-              QVariantMap& out, int& exifIfdRel, int& gpsIfdRel) {
-    int ifdOffset = tiffStart + ifdRelOffset;
-    if (ifdOffset < tiffStart || ifdOffset + 2 > data.size()) return;
-    quint16 count = readU16(data, ifdOffset, littleEndian);
-    int pos = ifdOffset + 2;
+void parseIfd(const QByteArray& data, int tiffStart, quint32 ifdRelOffset, bool littleEndian,
+              QVariantMap& out, quint32& exifIfdRel, quint32& gpsIfdRel) {
+    const qint64 ifdOffset = static_cast<qint64>(tiffStart) + ifdRelOffset;
+    if (ifdOffset > data.size() - 2) return;
+    const int count = qMin<int>(readU16(data, ifdOffset, littleEndian), kMaxIfdEntries);
+    const qint64 pos = ifdOffset + 2;
 
-    for (quint16 i = 0; i < count; ++i) {
-        int entry = pos + i * 12;
-        if (entry + 12 > data.size()) break;
+    for (int i = 0; i < count; ++i) {
+        const qint64 entry = pos + i * 12;
+        if (entry > data.size() - 12) break;
 
         quint16 tag = readU16(data, entry, littleEndian);
         quint16 type = readU16(data, entry + 2, littleEndian);
@@ -120,12 +123,13 @@ void parseIfd(const QByteArray& data, int tiffStart, int ifdRelOffset, bool litt
                 break;
             case 0x829A: // ExposureTime
                 if (type == 5) {
-                    int off = tiffStart + static_cast<int>(readU32(data, entry + 8, littleEndian));
+                    const qint64 off = static_cast<qint64>(tiffStart) + readU32(data, entry + 8, littleEndian);
                     quint32 num = readU32(data, off, littleEndian);
                     quint32 den = readU32(data, off + 4, littleEndian);
                     if (num > 0 && den > 0) {
                         if (num < den) {
-                            int denom = qRound(static_cast<double>(den) / static_cast<double>(num));
+                            // den/num can reach 2^32 - 1.
+                            const qint64 denom = qRound64(static_cast<double>(den) / static_cast<double>(num));
                             out["shutterSpeed"] = QString("1/%1s").arg(denom);
                         } else {
                             out["shutterSpeed"] = QString("%1s").arg(static_cast<double>(num) / den, 0, 'g', 3);
@@ -135,7 +139,7 @@ void parseIfd(const QByteArray& data, int tiffStart, int ifdRelOffset, bool litt
                 break;
             case 0x829D: // FNumber
                 if (type == 5) {
-                    int off = tiffStart + static_cast<int>(readU32(data, entry + 8, littleEndian));
+                    const qint64 off = static_cast<qint64>(tiffStart) + readU32(data, entry + 8, littleEndian);
                     double f = readRational(data, off, littleEndian);
                     if (f > 0.0) out["aperture"] = QString("f/%1").arg(f, 0, 'f', 1);
                 }
@@ -148,7 +152,7 @@ void parseIfd(const QByteArray& data, int tiffStart, int ifdRelOffset, bool litt
                 break;
             case 0x920A: // FocalLength
                 if (type == 5) {
-                    int off = tiffStart + static_cast<int>(readU32(data, entry + 8, littleEndian));
+                    const qint64 off = static_cast<qint64>(tiffStart) + readU32(data, entry + 8, littleEndian);
                     double fl = readRational(data, off, littleEndian);
                     if (fl > 0.0) out["focalLength"] = QString("%1mm").arg(fl, 0, 'f', 1);
                 }
@@ -172,10 +176,10 @@ void parseIfd(const QByteArray& data, int tiffStart, int ifdRelOffset, bool litt
                 }
                 break;
             case 0x8769: // ExifIFDPointer
-                exifIfdRel = static_cast<int>(readU32(data, entry + 8, littleEndian));
+                exifIfdRel = readU32(data, entry + 8, littleEndian);
                 break;
             case 0x8825: // GPSInfoIFDPointer
-                gpsIfdRel = static_cast<int>(readU32(data, entry + 8, littleEndian));
+                gpsIfdRel = readU32(data, entry + 8, littleEndian);
                 break;
             default:
                 break;
@@ -189,19 +193,19 @@ void parseIfd(const QByteArray& data, int tiffStart, int ifdRelOffset, bool litt
 // 2. Negates latitude for South and longitude for West, validates finite [-90..90] / [-180..180]
 //    bounds, and rejects Null Island (0, 0) placeholders before populating `hasGps`, `gpsLat`, `gpsLon`,
 //    and formatted `gpsText` in `out`.
-void parseGpsIfd(const QByteArray& data, int tiffStart, int gpsRelOffset, bool littleEndian, QVariantMap& out) {
-    int ifdOffset = tiffStart + gpsRelOffset;
-    if (ifdOffset < tiffStart || ifdOffset + 2 > data.size()) return;
-    quint16 count = readU16(data, ifdOffset, littleEndian);
-    int pos = ifdOffset + 2;
+void parseGpsIfd(const QByteArray& data, int tiffStart, quint32 gpsRelOffset, bool littleEndian, QVariantMap& out) {
+    const qint64 ifdOffset = static_cast<qint64>(tiffStart) + gpsRelOffset;
+    if (ifdOffset > data.size() - 2) return;
+    const int count = qMin<int>(readU16(data, ifdOffset, littleEndian), kMaxIfdEntries);
+    const qint64 pos = ifdOffset + 2;
 
     QString latRef, lonRef;
     bool hasLat = false, hasLon = false;
     double lat = 0.0, lon = 0.0;
 
-    for (quint16 i = 0; i < count; ++i) {
-        int entry = pos + i * 12;
-        if (entry + 12 > data.size()) break;
+    for (int i = 0; i < count; ++i) {
+        const qint64 entry = pos + i * 12;
+        if (entry > data.size() - 12) break;
         quint16 tag = readU16(data, entry, littleEndian);
         quint16 type = readU16(data, entry + 2, littleEndian);
         quint32 numVals = readU32(data, entry + 4, littleEndian);
@@ -211,14 +215,14 @@ void parseGpsIfd(const QByteArray& data, int tiffStart, int gpsRelOffset, bool l
         } else if (tag == 0x0003 && type == 2) {
             lonRef = readAscii(data, tiffStart, entry, numVals, littleEndian);
         } else if (tag == 0x0002 && type == 5 && numVals >= 3) {
-            int off = tiffStart + static_cast<int>(readU32(data, entry + 8, littleEndian));
+            const qint64 off = static_cast<qint64>(tiffStart) + readU32(data, entry + 8, littleEndian);
             double d = readRational(data, off, littleEndian);
             double m = readRational(data, off + 8, littleEndian);
             double s = readRational(data, off + 16, littleEndian);
             lat = d + m / 60.0 + s / 3600.0;
             hasLat = true;
         } else if (tag == 0x0004 && type == 5 && numVals >= 3) {
-            int off = tiffStart + static_cast<int>(readU32(data, entry + 8, littleEndian));
+            const qint64 off = static_cast<qint64>(tiffStart) + readU32(data, entry + 8, littleEndian);
             double d = readRational(data, off, littleEndian);
             double m = readRational(data, off + 8, littleEndian);
             double s = readRational(data, off + 16, littleEndian);
@@ -248,7 +252,7 @@ void parseGpsIfd(const QByteArray& data, int tiffStart, int gpsRelOffset, bool l
 // 2. Reads the first IFD offset, parses IFD0 via `parseIfd`, and then follows any discovered
 //    Exif sub-IFD (`parseIfd`) and GPS sub-IFD (`parseGpsIfd`) pointers.
 bool parseTiffBuffer(const QByteArray& data, int tiffStart, QVariantMap& out) {
-    if (tiffStart < 0 || tiffStart + 8 > data.size()) return false;
+    if (tiffStart < 0 || tiffStart > data.size() - 8) return false;
 
     bool littleEndian = false;
     if (data[tiffStart] == 'I' && data[tiffStart + 1] == 'I') {
@@ -260,13 +264,13 @@ bool parseTiffBuffer(const QByteArray& data, int tiffStart, QVariantMap& out) {
     }
 
     if (readU16(data, tiffStart + 2, littleEndian) != 42) return false;
-    int firstIfd = static_cast<int>(readU32(data, tiffStart + 4, littleEndian));
+    const quint32 firstIfd = readU32(data, tiffStart + 4, littleEndian);
 
-    int exifIfdRel = -1;
-    int gpsIfdRel = -1;
+    quint32 exifIfdRel = 0;
+    quint32 gpsIfdRel = 0;
     parseIfd(data, tiffStart, firstIfd, littleEndian, out, exifIfdRel, gpsIfdRel);
     if (exifIfdRel > 0) {
-        int dummy1 = -1, dummy2 = -1;
+        quint32 dummy1 = 0, dummy2 = 0;
         parseIfd(data, tiffStart, exifIfdRel, littleEndian, out, dummy1, dummy2);
     }
     if (gpsIfdRel > 0) {
@@ -411,8 +415,8 @@ bool extractHeifExifTiff(QFile& file, QByteArray& outTiff) {
                     if (rawExif.size() < 8) return false;
                     // HEIF Exif item starts with 4-byte exif_tiff_header_offset
                     quint32 tiffRel = readU32(rawExif, 0, false);
-                    int tiffOff = 4 + static_cast<int>(tiffRel);
-                    if (tiffOff >= 4 && tiffOff + 8 <= rawExif.size()) {
+                    const qint64 tiffOff = 4 + static_cast<qint64>(tiffRel);
+                    if (tiffOff + 8 <= rawExif.size()) {
                         outTiff = rawExif.mid(tiffOff);
                         return true;
                     }
