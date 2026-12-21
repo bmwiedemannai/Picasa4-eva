@@ -105,6 +105,18 @@ endif()
 
 target_include_directories(Picasa4-eva PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
+option(ENABLE_CRASH_DIAGNOSTICS "Build with crash minidump handler and file logging" OFF)
+if(ENABLE_CRASH_DIAGNOSTICS)
+    target_sources(Picasa4-eva PRIVATE
+        src/core/CrashDiagnostics.h
+        src/core/CrashDiagnostics.cpp
+    )
+    target_compile_definitions(Picasa4-eva PRIVATE ENABLE_CRASH_DIAGNOSTICS)
+    if(WIN32)
+        target_link_libraries(Picasa4-eva PRIVATE dbghelp)
+    endif()
+endif()
+
 target_link_libraries(Picasa4-eva PRIVATE
     Qt6::Core
     Qt6::Gui

@@ -18,6 +18,9 @@
 #include "cache/MediaImageProvider.h"
 #include "cache/OsmTileProvider.h"
 #include "core/AppController.h"
+#ifdef ENABLE_CRASH_DIAGNOSTICS
+#include "core/CrashDiagnostics.h"
+#endif
 
 int main(int argc, char* argv[]) {
     QGuiApplication app(argc, argv);
@@ -51,6 +54,10 @@ int main(int argc, char* argv[]) {
     QLocalServer::removeServer(instanceKey);
     QLocalServer instanceServer;
     instanceServer.listen(instanceKey);
+
+#ifdef ENABLE_CRASH_DIAGNOSTICS
+    CrashDiagnostics::install(dataDir);
+#endif
 
     DatabaseManager db;
     if (!db.initialize(dataDir + "/luminaphoto.db") && db.isSchemaIncompatible()) {

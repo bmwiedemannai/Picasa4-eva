@@ -1,0 +1,110 @@
+name: Build Windows Diagnostics
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows-diagnostics:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Qt 6.8 (MSVC 2022 64-bit)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.1'
+          host: 'windows'
+          target: 'desktop'
+          arch: 'win64_msvc2022_64'
+          modules: 'qtimageformats qt5compat qtmultimedia'
+          cache: true
+
+      - name: Setup MSVC Developer Command Prompt
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Install Ninja
+        run: choco install ninja -y
+
+      - name: Configure CMake (RelWithDebInfo + Crash Diagnostics)
+        run: |
+          cmake -B build-diag -G Ninja `
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo `
+            -DENABLE_CRASH_DIAGNOSTICS=ON `
+            -DCMAKE_PREFIX_PATH="${{ env.Qt6_DIR }}"
+
+      - name: Build Diagnostics Application
+        run: cmake --build build-diag --config RelWithDebInfo --parallel
+
+      - name: Package Portable Diagnostics Zip (with PDB symbols)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist-diag/Picasa4-eva-Diagnostics
+          if (-not (Test-Path build-diag/Picasa4-eva.exe)) {
+            throw "build-diag/Picasa4-eva.exe not found"
+          }
+          if (-not (Test-Path build-diag/Picasa4-eva.pdb)) {
+            throw "build-diag/Picasa4-eva.pdb not found"
+          }
+          Copy-Item build-diag/Picasa4-eva.exe dist-diag/Picasa4-eva-Diagnostics/
+          Copy-Item build-diag/Picasa4-eva.pdb dist-diag/Picasa4-eva-Diagnostics/
+          windeployqt --release --qmldir qml --no-translations --compiler-runtime dist-diag/Picasa4-eva-Diagnostics/Picasa4-eva.exe
+          Copy-Item LICENSE, THIRD-PARTY-NOTICES.txt -Destination dist-diag/Picasa4-eva-Diagnostics/
+          New-Item -ItemType Directory -Force -Path dist-diag/Picasa4-eva-Diagnostics/licenses/qt | Out-Null
+          $qtRoot = $env:QT_ROOT_DIR
+          if (-not $qtRoot) { $qtRoot = $env:Qt6_DIR }
+          if (-not $qtRoot) {
+            $windeployqtBin = (Get-Command windeployqt -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source)
+            if ($windeployqtBin) {
+              $qtRoot = Split-Path -Parent (Split-Path -Parent $windeployqtBin)
+            }
+          }
+          if ($qtRoot) {
+            $qtLicenseCandidates = @(
+              (Join-Path $qtRoot "..\..\Licenses"),
+              (Join-Path $qtRoot "..\Licenses"),
+              (Join-Path $qtRoot "Licenses")
+            )
+            foreach ($cand in $qtLicenseCandidates) {
+              if (Test-Path $cand) {
+                Copy-Item -Path (Join-Path $cand "*") -Destination dist-diag/Picasa4-eva-Diagnostics/licenses/qt/ -Recurse -Force
+                break
+              }
+            }
+          }
+          @"
+          Picasa 4 (ever) - Windows Crash Diagnostics Build
+          =================================================
+
+          This portable build is compiled with RelWithDebInfo + ENABLE_CRASH_DIAGNOSTICS=ON.
+          It is separate from the normal release package.
+
+          Output locations (under %LOCALAPPDATA%\Picasa 4 (ever)):
+            - Logs:    logs\picasa4eva.log  (rotates at 5 MB to .prev)
+            - Crashes: crashes\crash_YYYYMMDD_HHMMSS.dmp
+                       crashes\crash_YYYYMMDD_HHMMSS.txt
+
+          How to analyze a crash dump in WinDbg:
+            1. Keep Picasa4-eva.pdb in this folder (next to Picasa4-eva.exe).
+            2. Open the .dmp file in WinDbg.
+            3. Run:
+                 .sympath+ .
+                 .symfix+
+                 .reload
+                 !analyze -v
+                 ~*k 20
+          "@ | Set-Content -Path dist-diag/Picasa4-eva-Diagnostics/README-DIAGNOSTICS.txt -Encoding UTF8
+          Compress-Archive -Path dist-diag/Picasa4-eva-Diagnostics/* -DestinationPath Picasa4-eva-Windows-x64-Diagnostics.zip -Force
+
+      - name: Upload Windows Diagnostics Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Picasa4-eva-Windows-x64-Diagnostics
+          path: Picasa4-eva-Windows-x64-Diagnostics.zip
+          retention-days: 30
