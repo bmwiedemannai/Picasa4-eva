@@ -71,6 +71,7 @@ qt_add_qml_module(Picasa4-eva
         qml/ExportHtmlDialog.qml
         qml/MoveToFolderDialog.qml
         qml/HelpGuideDialog.qml
+        qml/LicensesDialog.qml
         qml/StyledButton.qml
         qml/StyledTextField.qml
         qml/StyledComboBox.qml

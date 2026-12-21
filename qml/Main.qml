@@ -1308,6 +1308,10 @@ ApplicationWindow {
         id: helpGuideDialog
     }
 
+    LicensesDialog {
+        id: licensesDialog
+    }
+
     Dialog {
         id: aboutDialog
         modal: true
@@ -1468,7 +1472,7 @@ ApplicationWindow {
                  && !newAlbumDialog.opened && !renameCollectionDialog.opened
                  && !setCollectionDateDialog.opened && !editDescriptionDialog.opened
                  && !folderManagerDialog.opened && !androidImportDialog.opened
-                 && !helpGuideDialog.opened && !aboutDialog.opened
+                 && !helpGuideDialog.opened && !licensesDialog.opened && !aboutDialog.opened
         onActivated: galleryView.jumpToNextCollection()
     }
 
@@ -1479,7 +1483,7 @@ ApplicationWindow {
                  && !newAlbumDialog.opened && !renameCollectionDialog.opened
                  && !setCollectionDateDialog.opened && !editDescriptionDialog.opened
                  && !folderManagerDialog.opened && !androidImportDialog.opened
-                 && !helpGuideDialog.opened && !aboutDialog.opened
+                 && !helpGuideDialog.opened && !licensesDialog.opened && !aboutDialog.opened
         onActivated: galleryView.jumpToPrevCollection()
     }
 
@@ -1491,7 +1495,7 @@ ApplicationWindow {
                      && !newAlbumDialog.opened && !renameCollectionDialog.opened
                      && !setCollectionDateDialog.opened && !editDescriptionDialog.opened
                      && !folderManagerDialog.opened && !androidImportDialog.opened
-                     && !helpGuideDialog.opened && !aboutDialog.opened
+                     && !helpGuideDialog.opened && !licensesDialog.opened && !aboutDialog.opened
                      && !moveToFolderDialog.opened && !createSubfolderDialog.opened
                      && !deleteFolderConfirmDialog.opened && !organizeByDateDialog.opened
                      && (mapOverlay.visible || window.selectedItemsList.length > 0))
@@ -1519,7 +1523,7 @@ ApplicationWindow {
                  && !newAlbumDialog.opened && !renameCollectionDialog.opened
                  && !setCollectionDateDialog.opened && !editDescriptionDialog.opened
                  && !folderManagerDialog.opened && !androidImportDialog.opened
-                 && !helpGuideDialog.opened && !aboutDialog.opened
+                 && !helpGuideDialog.opened && !licensesDialog.opened && !aboutDialog.opened
                  && !moveToFolderDialog.opened && !createSubfolderDialog.opened
                  && !deleteFolderConfirmDialog.opened && !organizeByDateDialog.opened
                  && window.selectedItemsList.length > 0
@@ -1539,7 +1543,7 @@ ApplicationWindow {
                  && !newAlbumDialog.opened && !renameCollectionDialog.opened
                  && !setCollectionDateDialog.opened && !editDescriptionDialog.opened
                  && !folderManagerDialog.opened && !androidImportDialog.opened
-                 && !helpGuideDialog.opened && !aboutDialog.opened
+                 && !helpGuideDialog.opened && !licensesDialog.opened && !aboutDialog.opened
                  && !moveToFolderDialog.opened && !createSubfolderDialog.opened
                  && !deleteFolderConfirmDialog.opened && !organizeByDateDialog.opened
                  && window.selectedItemsList.length > 0
@@ -1553,7 +1557,7 @@ ApplicationWindow {
                  && !newAlbumDialog.opened && !renameCollectionDialog.opened
                  && !setCollectionDateDialog.opened && !editDescriptionDialog.opened
                  && !folderManagerDialog.opened && !androidImportDialog.opened
-                 && !helpGuideDialog.opened && !aboutDialog.opened
+                 && !helpGuideDialog.opened && !licensesDialog.opened && !aboutDialog.opened
                  && !moveToFolderDialog.opened && !createSubfolderDialog.opened
                  && !deleteFolderConfirmDialog.opened && !organizeByDateDialog.opened
                  && window.selectedItemsList.length > 0
@@ -1567,7 +1571,7 @@ ApplicationWindow {
                  && !newAlbumDialog.opened && !renameCollectionDialog.opened
                  && !setCollectionDateDialog.opened && !editDescriptionDialog.opened
                  && !folderManagerDialog.opened && !androidImportDialog.opened
-                 && !helpGuideDialog.opened && !aboutDialog.opened
+                 && !helpGuideDialog.opened && !licensesDialog.opened && !aboutDialog.opened
                  && !moveToFolderDialog.opened && !createSubfolderDialog.opened
                  && !deleteFolderConfirmDialog.opened && !organizeByDateDialog.opened
                  && window.selectedItemsList.length > 0
@@ -1592,7 +1596,7 @@ ApplicationWindow {
                  && !newAlbumDialog.opened && !renameCollectionDialog.opened
                  && !setCollectionDateDialog.opened && !editDescriptionDialog.opened
                  && !folderManagerDialog.opened && !androidImportDialog.opened
-                 && !helpGuideDialog.opened && !aboutDialog.opened
+                 && !helpGuideDialog.opened && !licensesDialog.opened && !aboutDialog.opened
                  && !moveToFolderDialog.opened && !createSubfolderDialog.opened
                  && !deleteFolderConfirmDialog.opened && !organizeByDateDialog.opened
                  && appController.canUndoMove
@@ -1606,7 +1610,7 @@ ApplicationWindow {
                  && !newAlbumDialog.opened && !renameCollectionDialog.opened
                  && !setCollectionDateDialog.opened && !editDescriptionDialog.opened
                  && !folderManagerDialog.opened && !androidImportDialog.opened
-                 && !helpGuideDialog.opened && !aboutDialog.opened
+                 && !helpGuideDialog.opened && !licensesDialog.opened && !aboutDialog.opened
                  && !moveToFolderDialog.opened && !createSubfolderDialog.opened
                  && !deleteFolderConfirmDialog.opened && !organizeByDateDialog.opened
                  && !exportHtmlDialog.opened
@@ -1941,6 +1945,7 @@ ApplicationWindow {
                 onTriggered: appController.openExternalUrl("https://github.com/mrcodetastic/Picasa4-eva")
             }
             MenuSeparator {}
+            Action { text: qsTr("Licenses"); onTriggered: licensesDialog.open() }
             Action { text: qsTr("About Picasa 4 (ever)"); onTriggered: aboutDialog.open() }
         }
     }
@@ -3743,7 +3748,7 @@ ApplicationWindow {
                                   && !newAlbumDialog.opened && !renameCollectionDialog.opened
                                   && !setCollectionDateDialog.opened && !editDescriptionDialog.opened
                                   && !folderManagerDialog.opened && !androidImportDialog.opened
-                                  && !helpGuideDialog.opened && !aboutDialog.opened
+                                  && !helpGuideDialog.opened && !licensesDialog.opened && !aboutDialog.opened
                                   && !moveToFolderDialog.opened && !createSubfolderDialog.opened
                                   && !deleteFolderConfirmDialog.opened && !organizeByDateDialog.opened
                                   && !exportHtmlDialog.opened && !collageOverlay.visible
