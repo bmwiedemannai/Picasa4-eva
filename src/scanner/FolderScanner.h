@@ -60,4 +60,5 @@ private:
     QSet<QString> m_queuedRoots;
     std::atomic<bool> m_cancelRequested{false};
     std::atomic<bool> m_watchSuppressed{false};
+    std::atomic<bool> m_reconciledOnce{false};
 };
