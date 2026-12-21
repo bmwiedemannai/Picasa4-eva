@@ -102,7 +102,7 @@ jobs:
 
           cat << 'EOF' > "$PKG_DIR/usr/bin/picasa4-eva"
           #!/usr/bin/env bash
-          export LD_LIBRARY_PATH="/opt/picasa4-eva/lib:${LD_LIBRARY_PATH:-}"
+          export LD_LIBRARY_PATH="/opt/picasa4-eva/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           export QT_PLUGIN_PATH="/opt/picasa4-eva/plugins"
           export QML_IMPORT_PATH="/opt/picasa4-eva/qml"
           export QML2_IMPORT_PATH="/opt/picasa4-eva/qml"
