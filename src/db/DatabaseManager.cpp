@@ -9,6 +9,22 @@
 #include <QThread>
 #include <QDebug>
 
+namespace {
+// Not LIKE: '%' and '_' are legal in folder names, and LIKE ignores ASCII case.
+QString pathPrefixMatchSql(const QString& column, const QString& placeholder) {
+    QString sql = QStringLiteral("substr(%1, 1, length(%2)) = %2").arg(column, placeholder);
+#ifdef Q_OS_WIN
+    sql += QStringLiteral(" COLLATE NOCASE");
+#endif
+    return sql;
+}
+
+// length() in SQL counts characters; QString::size() counts UTF-16 units.
+QString pathAfterPrefixSql(const QString& column, const QString& placeholder) {
+    return QStringLiteral("substr(%1, length(%2) + 1)").arg(column, placeholder);
+}
+}
+
 DatabaseManager::DatabaseManager(QObject* parent) : QObject(parent) {}
 
 DatabaseManager::~DatabaseManager() {}
@@ -244,7 +260,6 @@ int DatabaseManager::relocateWatchedFolder(const QString& oldRootPath, const QSt
 
     QString oldPrefix = oldRoot.endsWith('/') ? oldRoot : (oldRoot + "/");
     QString newPrefix = newRoot.endsWith('/') ? newRoot : (newRoot + "/");
-    int prefixLen = oldPrefix.size();
 
     QSqlQuery q(db);
 
@@ -267,22 +282,21 @@ int DatabaseManager::relocateWatchedFolder(const QString& oldRootPath, const QSt
         return -1;
     }
 
-    q.prepare("UPDATE collections SET source_path = :newPrefix || substr(source_path, :plen) "
-              "WHERE source_path LIKE :oldLike");
+    q.prepare("UPDATE collections SET source_path = :newPrefix || " + pathAfterPrefixSql("source_path", ":oldPrefix") +
+              " WHERE " + pathPrefixMatchSql("source_path", ":oldPrefix"));
     q.bindValue(":newPrefix", newPrefix);
-    q.bindValue(":plen", prefixLen + 1);
-    q.bindValue(":oldLike", oldPrefix + "%");
+    q.bindValue(":oldPrefix", oldPrefix);
     if (!q.exec()) {
         db.rollback();
         return -1;
     }
 
     // 3. Update media_items.full_path (and clear is_missing / missing_since)
-    q.prepare("UPDATE media_items SET full_path = :newPrefix || substr(full_path, :plen), is_missing = 0, missing_since = 0 "
-              "WHERE full_path LIKE :oldLike");
+    q.prepare("UPDATE media_items SET full_path = :newPrefix || " + pathAfterPrefixSql("full_path", ":oldPrefix") +
+              ", is_missing = 0, missing_since = 0 "
+              "WHERE " + pathPrefixMatchSql("full_path", ":oldPrefix"));
     q.bindValue(":newPrefix", newPrefix);
-    q.bindValue(":plen", prefixLen + 1);
-    q.bindValue(":oldLike", oldPrefix + "%");
+    q.bindValue(":oldPrefix", oldPrefix);
     if (!q.exec()) {
         db.rollback();
         return -1;
@@ -660,20 +674,19 @@ bool DatabaseManager::renameCollection(qint64 collectionId, const QString& newNa
     if (!oldSourcePath.isEmpty() && !newSourcePath.isEmpty() && oldSourcePath != newSourcePath) {
         QString oldPrefix = oldSourcePath.endsWith('/') ? oldSourcePath : (oldSourcePath + "/");
         QString newPrefix = newSourcePath.endsWith('/') ? newSourcePath : (newSourcePath + "/");
-        int plen = oldPrefix.size();
 
         QSqlQuery updSub(db);
-        updSub.prepare("UPDATE collections SET source_path = :newPref || substr(source_path, :plen) WHERE source_path LIKE :oldLike");
+        updSub.prepare("UPDATE collections SET source_path = :newPref || " + pathAfterPrefixSql("source_path", ":oldPref") +
+                       " WHERE " + pathPrefixMatchSql("source_path", ":oldPref"));
         updSub.bindValue(":newPref", newPrefix);
-        updSub.bindValue(":plen", plen + 1);
-        updSub.bindValue(":oldLike", oldPrefix + "%");
+        updSub.bindValue(":oldPref", oldPrefix);
         updSub.exec();
 
         QSqlQuery updMedia(db);
-        updMedia.prepare("UPDATE media_items SET full_path = :newPref || substr(full_path, :plen) WHERE full_path LIKE :oldLike");
+        updMedia.prepare("UPDATE media_items SET full_path = :newPref || " + pathAfterPrefixSql("full_path", ":oldPref") +
+                         " WHERE " + pathPrefixMatchSql("full_path", ":oldPref"));
         updMedia.bindValue(":newPref", newPrefix);
-        updMedia.bindValue(":plen", plen + 1);
-        updMedia.bindValue(":oldLike", oldPrefix + "%");
+        updMedia.bindValue(":oldPref", oldPrefix);
         updMedia.exec();
 
         QSqlQuery updWatch(db);
@@ -946,9 +959,10 @@ int DatabaseManager::markMissingFoldersUnderRoot(const QString& rootPath, const 
     QMutexLocker lock(&m_writeMutex);
     QSqlDatabase db = openConnection("write");
     QSqlQuery q(db);
-    q.prepare("SELECT id, source_path FROM collections WHERE type = 'folder' AND (source_path = :root OR source_path LIKE :pref)");
+    q.prepare("SELECT id, source_path FROM collections WHERE type = 'folder' AND (source_path = :root OR " +
+              pathPrefixMatchSql("source_path", ":pref") + ")");
     q.bindValue(":root", cleanRoot);
-    q.bindValue(":pref", prefix + "%");
+    q.bindValue(":pref", prefix);
     if (!q.exec()) return 0;
 
     QVector<qint64> missingCols;
@@ -1367,8 +1381,8 @@ bool DatabaseManager::deleteFolderCollection(qint64 collectionId) {
     if (!sourcePath.isEmpty()) {
         const QString prefix = sourcePath.endsWith('/') ? sourcePath : (sourcePath + '/');
         QSqlQuery subSel(db);
-        subSel.prepare("SELECT id FROM collections WHERE type = 'folder' AND source_path LIKE :pref");
-        subSel.bindValue(":pref", prefix + "%");
+        subSel.prepare("SELECT id FROM collections WHERE type = 'folder' AND " + pathPrefixMatchSql("source_path", ":pref"));
+        subSel.bindValue(":pref", prefix);
         if (subSel.exec()) {
             while (subSel.next()) {
                 const qint64 subId = subSel.value(0).toLongLong();
