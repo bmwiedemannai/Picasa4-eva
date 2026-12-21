@@ -4,6 +4,7 @@
 #include <QString>
 #include <QVariantList>
 #include <atomic>
+#include <functional>
 
 class DatabaseManager;
 
@@ -15,6 +16,13 @@ public:
     static QVariantList detectDevices();
     static bool isDirectoryWritable(const QString& dirPath);
 
+    // Returns the number of bytes read into data, 0 at end of stream, < 0 on error.
+    using ReadChunkFn = std::function<qint64(char* data, qint64 maxLen)>;
+    // expectedSize <= 0 means unknown (not verified). On failure nothing is left at destPath.
+    static bool copyStreamToFile(const ReadChunkFn& readChunk, const QString& destPath,
+                                 qint64 expectedSize, qint64 bufferSize = 65536);
+    static bool isCompleteCopy(qint64 deviceSize, qint64 localSize);
+
     void startImportAsync(const QString& deviceId,
                           const QString& targetRootDir,
                           const QString& albumFolderName,
@@ -25,7 +33,8 @@ public:
 
 signals:
     void importProgress(int current, int total, int imported, int skipped, const QString& currentFile);
-    void importFinished(int imported, int skipped, const QString& destFolder, const QString& errorMessage);
+    void importFinished(int imported, int skipped, const QString& destFolder, const QString& errorMessage,
+                        int failed = 0);
 
 private:
     std::atomic<bool> m_cancel{false};

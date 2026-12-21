@@ -7,6 +7,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QMimeDatabase>
+#include <QSaveFile>
 #include <QSet>
 #include <QUuid>
 #include <QtConcurrent>
@@ -148,29 +149,21 @@ void collectMtpMediaRecursive(IPortableDeviceContent* content,
     enumIds->Release();
 }
 
-bool transferMtpObjectToFile(IPortableDeviceResources* resources, LPCWSTR objectId, const QString& destTempPath) {
+bool transferMtpObjectToFile(IPortableDeviceResources* resources, LPCWSTR objectId, const QString& destTempPath,
+                             qint64 expectedSize) {
     IStream* stream = nullptr;
     DWORD optimalBuf = 0;
     HRESULT hr = resources->GetStream(objectId, WPD_RESOURCE_DEFAULT, STGM_READ, &optimalBuf, &stream);
     if (FAILED(hr) || !stream) return false;
 
-    QFile out(destTempPath);
-    if (!out.open(QIODevice::WriteOnly)) {
-        stream->Release();
-        return false;
-    }
-
     const DWORD bufSize = qBound<DWORD>(65536, optimalBuf, 1024 * 1024);
-    std::vector<char> buffer(bufSize);
-    ULONG bytesRead = 0;
-    bool ok = true;
-    while (SUCCEEDED(stream->Read(buffer.data(), bufSize, &bytesRead)) && bytesRead > 0) {
-        if (out.write(buffer.data(), static_cast<qint64>(bytesRead)) != static_cast<qint64>(bytesRead)) {
-            ok = false;
-            break;
-        }
-    }
-    out.close();
+    const bool ok = AndroidMtpImporter::copyStreamToFile(
+        [stream](char* data, qint64 maxLen) -> qint64 {
+            ULONG bytesRead = 0;
+            const HRESULT readHr = stream->Read(data, static_cast<ULONG>(maxLen), &bytesRead);
+            return FAILED(readHr) ? qint64(-1) : static_cast<qint64>(bytesRead);
+        },
+        destTempPath, expectedSize, static_cast<qint64>(bufSize));
     stream->Release();
     return ok;
 }
@@ -191,6 +184,41 @@ bool AndroidMtpImporter::isDirectoryWritable(const QString& dirPath) {
     f.close();
     f.remove();
     return true;
+}
+
+bool AndroidMtpImporter::copyStreamToFile(const ReadChunkFn& readChunk, const QString& destPath,
+                                          qint64 expectedSize, qint64 bufferSize) {
+    if (!readChunk || bufferSize <= 0) return false;
+
+    QSaveFile out(destPath);
+    if (!out.open(QIODevice::WriteOnly)) return false;
+
+    QByteArray buffer(bufferSize, Qt::Uninitialized);
+    qint64 total = 0;
+    for (;;) {
+        const qint64 n = readChunk(buffer.data(), bufferSize);
+        if (n == 0) break;
+        if (n < 0) {
+            // Some streams report end of stream as an error: accept it only once all announced bytes arrived.
+            if (expectedSize > 0 && total == expectedSize) break;
+            return false;
+        }
+        if (n > bufferSize) return false;
+        total += n;
+        if (expectedSize > 0 && total > expectedSize) return false;
+        if (out.write(buffer.constData(), n) != n) return false;
+    }
+    if (expectedSize > 0 && total != expectedSize) return false;
+    if (!out.commit()) return false;
+    if (QFileInfo(destPath).size() != total) {
+        QFile::remove(destPath);
+        return false;
+    }
+    return true;
+}
+
+bool AndroidMtpImporter::isCompleteCopy(qint64 deviceSize, qint64 localSize) {
+    return deviceSize > 0 && localSize == deviceSize;
 }
 
 QVariantList AndroidMtpImporter::detectDevices() {
@@ -308,6 +336,7 @@ void AndroidMtpImporter::startImportAsync(const QString& deviceId,
 
         int imported = 0;
         int skipped = 0;
+        int failed = 0;
 
 #ifdef Q_OS_WIN
         ScopedComMtp com;
@@ -363,9 +392,13 @@ void AndroidMtpImporter::startImportAsync(const QString& deviceId,
                 const auto& item = found[i];
                 emit importProgress(i + 1, total, imported, skipped, item.filename);
 
+                // 0xFFFFFFFF is the 32-bit MTP marker for "4 GiB or more", not a size: treat it as unknown.
+                const qint64 deviceSize = (item.fileSize == Q_INT64_C(0xFFFFFFFF)) ? 0 : item.fileSize;
+
                 QString tempPath = destDir.absoluteFilePath(".tmp_" + QUuid::createUuid().toString(QUuid::Id128));
-                if (!transferMtpObjectToFile(resources, item.objectId.c_str(), tempPath)) {
+                if (!transferMtpObjectToFile(resources, item.objectId.c_str(), tempPath, deviceSize)) {
                     QFile::remove(tempPath);
+                    ++failed;
                     continue;
                 }
 
@@ -383,11 +416,12 @@ void AndroidMtpImporter::startImportAsync(const QString& deviceId,
                 QString finalPath = uniqueDestinationPath(destDir, item.filename);
                 if (QFile::rename(tempPath, finalPath)) {
                     ++imported;
-                    if (deleteAfterImport) {
+                    if (deleteAfterImport && isCompleteCopy(deviceSize, QFileInfo(finalPath).size())) {
                         importedObjectIds.push_back(item.objectId);
                     }
                 } else {
                     QFile::remove(tempPath);
+                    ++failed;
                 }
             }
 
@@ -440,11 +474,20 @@ void AndroidMtpImporter::startImportAsync(const QString& deviceId,
                 }
             }
             QString finalPath = uniqueDestinationPath(destDir, fi.fileName());
+            const qint64 sourceSize = fi.size();
             if (QFile::copy(fi.absoluteFilePath(), finalPath)) {
+                const qint64 copiedSize = QFileInfo(finalPath).size();
+                if (copiedSize != sourceSize) {
+                    QFile::remove(finalPath);
+                    ++failed;
+                    continue;
+                }
                 ++imported;
-                if (deleteAfterImport) {
+                if (deleteAfterImport && isCompleteCopy(sourceSize, copiedSize)) {
                     importedSourcePaths.push_back(fi.absoluteFilePath());
                 }
+            } else {
+                ++failed;
             }
         }
         if (deleteAfterImport && !m_cancel.load(std::memory_order_relaxed) && !importedSourcePaths.isEmpty()) {
@@ -455,6 +498,6 @@ void AndroidMtpImporter::startImportAsync(const QString& deviceId,
         }
 #endif
 
-        emit importFinished(imported, skipped, destPath, QString());
+        emit importFinished(imported, skipped, destPath, QString(), failed);
     });
 }

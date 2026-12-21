@@ -118,7 +118,7 @@ AppController::AppController(DatabaseManager* db, FolderScanner* scanner,
             });
 
     connect(&m_androidImporter, &AndroidMtpImporter::importFinished, this,
-            [this](int imported, int skipped, const QString& destFolder, const QString& errorMessage) {
+            [this](int imported, int skipped, const QString& destFolder, const QString& errorMessage, int failed) {
                 m_androidImportRunning = false;
                 m_androidImportProgress = errorMessage.isEmpty() ? 1.0 : 0.0;
                 if (!errorMessage.isEmpty()) {
@@ -127,6 +127,10 @@ AppController::AppController(DatabaseManager* db, FolderScanner* scanner,
                 } else {
                     m_androidImportStatus = QString("Import complete: %1 new file(s) copied, %2 duplicate(s) skipped.")
                                                 .arg(imported).arg(skipped);
+                    if (failed > 0) {
+                        m_androidImportStatus += QString(" %1 file(s) could not be copied and remain on the device.")
+                                                     .arg(failed);
+                    }
                     m_statusText = m_androidImportStatus;
                     if (imported > 0 && !destFolder.isEmpty()) {
                         m_scanner->scanFolderAsync(destFolder, false);
