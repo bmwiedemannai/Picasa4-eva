@@ -23,6 +23,10 @@ public:
                           DatabaseManager* db);
     void cancelImport();
 
+    static QString sanitizeDeviceFileName(const QString& deviceFileName);
+    static bool isDirectChildPath(const QString& dirPath, const QString& filePath);
+    static QString safeDestinationPath(const QString& destDirPath, const QString& deviceFileName);
+
 signals:
     void importProgress(int current, int total, int imported, int skipped, const QString& currentFile);
     void importFinished(int imported, int skipped, const QString& destFolder, const QString& errorMessage);

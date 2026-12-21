@@ -51,7 +51,7 @@ QString computeFingerprint(const QString& fullPath, qint64 fileSize) {
     return QString::fromLatin1(hash.result().toHex());
 }
 
-QString uniqueDestinationPath(const QDir& destDir, const QString& filename) {
+QString uniquePathForFileName(const QDir& destDir, const QString& filename) {
     QString candidate = destDir.absoluteFilePath(filename);
     if (!QFileInfo::exists(candidate)) return candidate;
     QFileInfo fi(filename);
@@ -64,6 +64,12 @@ QString uniqueDestinationPath(const QDir& destDir, const QString& filename) {
         if (!QFileInfo::exists(candidate)) return candidate;
     }
     return destDir.absoluteFilePath(QUuid::createUuid().toString(QUuid::Id128) + "_" + filename);
+}
+
+// Empty if the sanitised name would still escape destDir; the caller's copy/rename then fails.
+QString uniqueDestinationPath(const QDir& destDir, const QString& deviceFileName) {
+    const QString path = uniquePathForFileName(destDir, AndroidMtpImporter::sanitizeDeviceFileName(deviceFileName));
+    return AndroidMtpImporter::isDirectChildPath(destDir.absolutePath(), path) ? path : QString();
 }
 
 #ifdef Q_OS_WIN
@@ -135,10 +141,12 @@ void collectMtpMediaRecursive(IPortableDeviceContent* content,
                         // Recurse into storage roots (e.g. Internal shared storage / SD card) to find DCIM
                         collectMtpMediaRecursive(content, props, keys, objId, outItems, cancelFlag, depth + 1, false);
                     }
-                } else if (inDcim && !name.isEmpty() && isImportableMediaName(name)) {
+                } else if (inDcim && !name.isEmpty() &&
+                           isImportableMediaName(AndroidMtpImporter::sanitizeDeviceFileName(name))) {
                     ULONGLONG sz = 0;
                     vals->GetUnsignedLargeIntegerValue(WPD_OBJECT_SIZE, &sz);
-                    outItems.push_back({std::wstring(objId), name, static_cast<qint64>(sz)});
+                    outItems.push_back({std::wstring(objId), AndroidMtpImporter::sanitizeDeviceFileName(name),
+                                        static_cast<qint64>(sz)});
                 }
                 vals->Release();
             }
@@ -271,6 +279,73 @@ QVariantList AndroidMtpImporter::detectDevices() {
 #endif
 
     return devices;
+}
+
+QString AndroidMtpImporter::sanitizeDeviceFileName(const QString& deviceFileName) {
+    constexpr qsizetype maxNameBytes = 200; // leaves room for a "_<n>" suffix below the usual 255 limit
+    constexpr qsizetype maxExtChars = 16;
+
+    const auto stripTrailingDotsAndSpaces = [](QString& s) {
+        while (s.endsWith('.') || s.endsWith(' ')) s.chop(1);
+    };
+    // Reserved also with an extension ("NUL.jpg"); superscript 1-3 count as COM/LPT digits.
+    const auto isReservedDosName = [](const QString& s) {
+        QString stem = s.section('.', 0, 0).toUpper();
+        while (stem.endsWith(' ')) stem.chop(1);
+        if (stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL" ||
+            stem == "CONIN$" || stem == "CONOUT$") {
+            return true;
+        }
+        if (stem.size() != 4 || !(stem.startsWith("COM") || stem.startsWith("LPT"))) return false;
+        const char16_t digit = stem[3].unicode();
+        return (digit >= u'0' && digit <= u'9') || digit == 0x00B9 || digit == 0x00B2 || digit == 0x00B3;
+    };
+
+    QString name = deviceFileName.mid(qMax(deviceFileName.lastIndexOf('/'), deviceFileName.lastIndexOf('\\')) + 1);
+    for (qsizetype i = 0; i < name.size(); ++i) {
+        const QChar c = name[i];
+        if (c.isHighSurrogate() && i + 1 < name.size() && name[i + 1].isLowSurrogate()) {
+            ++i;
+            continue;
+        }
+        // An unpaired surrogate has no UTF-8 form, so the byte limit below would not count it.
+        if (c.isSurrogate() || c.category() == QChar::Other_Control || QStringLiteral("<>:\"|?*").contains(c)) {
+            name[i] = '_';
+        }
+    }
+    // Also empties "." and "..".
+    stripTrailingDotsAndSpaces(name);
+    if (isReservedDosName(name)) name.prepend('_');
+
+    if (name.toUtf8().size() > maxNameBytes) {
+        const qsizetype dot = name.lastIndexOf('.');
+        const QString ext = (dot > 0 && name.size() - dot - 1 <= maxExtChars) ? name.mid(dot) : QString();
+        const qsizetype budget = maxNameBytes - ext.toUtf8().size();
+        QString base = name.left(name.size() - ext.size());
+        base.truncate(budget); // a UTF-16 code unit takes at least one UTF-8 byte
+        if (!base.isEmpty() && base.back().isHighSurrogate()) base.chop(1);
+        while (base.toUtf8().size() > budget) {
+            base.chop(base.size() > 1 && base.back().isLowSurrogate() ? 2 : 1);
+        }
+        stripTrailingDotsAndSpaces(base);
+        name = base + ext;
+        if (isReservedDosName(name)) name.prepend('_');
+    }
+    return name.isEmpty() ? QStringLiteral("unnamed") : name;
+}
+
+bool AndroidMtpImporter::isDirectChildPath(const QString& dirPath, const QString& filePath) {
+    if (dirPath.isEmpty() || filePath.isEmpty()) return false;
+    QString dir = QDir::cleanPath(QDir(dirPath).absolutePath());
+    if (!dir.endsWith('/')) dir += '/';
+    const QString file = QDir::cleanPath(QFileInfo(filePath).absoluteFilePath());
+    if (!file.startsWith(dir)) return false;
+    const QString leaf = file.mid(dir.size());
+    return !leaf.isEmpty() && leaf != "." && leaf != ".." && !leaf.contains('/') && !leaf.contains('\\');
+}
+
+QString AndroidMtpImporter::safeDestinationPath(const QString& destDirPath, const QString& deviceFileName) {
+    return uniqueDestinationPath(QDir(destDirPath), deviceFileName);
 }
 
 void AndroidMtpImporter::cancelImport() {
