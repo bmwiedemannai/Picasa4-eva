@@ -17,6 +17,11 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#ifdef __MINGW32__
+// MinGW-w64's portabledeviceguids lacks the WPD GUIDs and property keys; define them here.
+#include <initguid.h>
+#include <propkeydef.h>
+#endif
 #include <portabledeviceapi.h>
 #include <portabledevice.h>
 #include <string>
