@@ -1,4 +1,8 @@
-#ifdef _WIN32
+#if defined(_WIN32) && __has_include(<winrt/base.h>)
+#define PICASA4EVA_HAVE_CPPWINRT
+#endif
+
+#ifdef PICASA4EVA_HAVE_CPPWINRT
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -152,7 +156,7 @@ bool showWindowsShareNative(HWND hwnd,
 
 } // namespace
 
-#endif // _WIN32
+#endif // PICASA4EVA_HAVE_CPPWINRT
 
 #include "WinShareHelper.h"
 #include <QDir>
@@ -161,7 +165,7 @@ bool WinShareHelper::showShareUi(quintptr hwnd,
                                  const QStringList& filePaths,
                                  const QString& title,
                                  QString* errorOut) {
-#ifdef _WIN32
+#ifdef PICASA4EVA_HAVE_CPPWINRT
     std::vector<std::wstring> nativePaths;
     nativePaths.reserve(static_cast<size_t>(filePaths.size()));
     for (const QString& p : filePaths) {
@@ -185,7 +189,7 @@ bool WinShareHelper::showShareUi(quintptr hwnd,
     Q_UNUSED(filePaths);
     Q_UNUSED(title);
     if (errorOut) {
-        *errorOut = QStringLiteral("Native Share UI is only available on Windows.");
+        *errorOut = QStringLiteral("Native Share UI is not available in this build.");
     }
     return false;
 #endif
