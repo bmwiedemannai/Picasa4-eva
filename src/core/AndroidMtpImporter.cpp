@@ -142,12 +142,13 @@ void collectMtpMediaRecursive(IPortableDeviceContent* content,
                         // Recurse into storage roots (e.g. Internal shared storage / SD card) to find DCIM
                         collectMtpMediaRecursive(content, props, keys, objId, outItems, cancelFlag, depth + 1, false);
                     }
-                } else if (inDcim && !name.isEmpty() &&
-                           isImportableMediaName(AndroidMtpImporter::sanitizeDeviceFileName(name))) {
-                    ULONGLONG sz = 0;
-                    vals->GetUnsignedLargeIntegerValue(WPD_OBJECT_SIZE, &sz);
-                    outItems.push_back({std::wstring(objId), AndroidMtpImporter::sanitizeDeviceFileName(name),
-                                        static_cast<qint64>(sz)});
+                } else if (inDcim && !name.isEmpty()) {
+                    const QString safeName = AndroidMtpImporter::sanitizeDeviceFileName(name);
+                    if (isImportableMediaName(safeName)) {
+                        ULONGLONG sz = 0;
+                        vals->GetUnsignedLargeIntegerValue(WPD_OBJECT_SIZE, &sz);
+                        outItems.push_back({std::wstring(objId), safeName, static_cast<qint64>(sz)});
+                    }
                 }
                 vals->Release();
             }

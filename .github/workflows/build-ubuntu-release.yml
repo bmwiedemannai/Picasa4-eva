@@ -13,6 +13,7 @@ permissions:
 
 jobs:
   build-ubuntu:
+    needs: test-ubuntu
     runs-on: ubuntu-24.04
 
     steps:
