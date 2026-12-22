@@ -15,6 +15,7 @@
 #include <QSet>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QTemporaryDir>
 #include <QThread>
 #include <QUrl>
 #include <QUrlQuery>
@@ -231,11 +232,12 @@ QImage ThumbnailProvider::decodeAndSaveThumbnail(const QString& filePath, int ta
         static thread_local QMimeDatabase mimeDb;
         QMimeType mime = mimeDb.mimeTypeForFile(filePath, QMimeDatabase::MatchExtension);
         if (mime.isValid() && mime.name().startsWith(QLatin1String("video/"))) {
-            const QString tmpVidPath = QDir::tempPath() + QString("/picasa4eva_vid_%1.jpg")
-                .arg(reinterpret_cast<quintptr>(QThread::currentThreadId()));
+            QTemporaryDir tmpVidDir;
+            const QString tmpVidPath = tmpVidDir.filePath(QStringLiteral("frame.jpg"));
             QElapsedTimer ffmpegTimer;
             ffmpegTimer.start();
             auto tryFfmpeg = [&](const QStringList& extraArgs) -> bool {
+                if (!tmpVidDir.isValid()) return false;
                 const int remainingMs = 4000 - static_cast<int>(ffmpegTimer.elapsed());
                 if (remainingMs <= 0) return false;
                 QProcess proc;

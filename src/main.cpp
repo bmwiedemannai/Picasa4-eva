@@ -21,6 +21,7 @@
 #ifdef ENABLE_CRASH_DIAGNOSTICS
 #include "core/CrashDiagnostics.h"
 #endif
+#include "core/EmailDraftBuilder.h"
 
 int main(int argc, char* argv[]) {
     QGuiApplication app(argc, argv);
@@ -58,6 +59,8 @@ int main(int argc, char* argv[]) {
 #ifdef ENABLE_CRASH_DIAGNOSTICS
     CrashDiagnostics::install(dataDir);
 #endif
+
+    EmailDraftBuilder::cleanupStaleDrafts();
 
     DatabaseManager db;
     if (!db.initialize(dataDir + "/luminaphoto.db") && db.isSchemaIncompatible()) {
