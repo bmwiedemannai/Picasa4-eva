@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QThreadPool>
 #include <QVariantList>
 #include <atomic>
 #include <functional>
@@ -12,6 +13,7 @@ class AndroidMtpImporter : public QObject {
     Q_OBJECT
 public:
     explicit AndroidMtpImporter(QObject* parent = nullptr);
+    ~AndroidMtpImporter() override;
 
     static QVariantList detectDevices();
     static bool isDirectoryWritable(const QString& dirPath);
@@ -30,6 +32,7 @@ public:
                           bool deleteAfterImport,
                           DatabaseManager* db);
     void cancelImport();
+    void waitForFinished();
 
     static QString sanitizeDeviceFileName(const QString& deviceFileName);
     static bool isDirectChildPath(const QString& dirPath, const QString& filePath);
@@ -42,4 +45,6 @@ signals:
 
 private:
     std::atomic<bool> m_cancel{false};
+    // Not the global pool, so that the destructor can join the worker.
+    QThreadPool m_pool;
 };
