@@ -17,8 +17,8 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
-#include <PortableDeviceApi.h>
-#include <PortableDevice.h>
+#include <portabledeviceapi.h>
+#include <portabledevice.h>
 #include <string>
 #include <vector>
 #endif
