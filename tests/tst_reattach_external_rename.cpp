@@ -823,6 +823,35 @@ private slots:
         QCOMPARE(x.id, idX);
         QVERIFY(x.starred && x.rotation == 90 && inAlbum(album, idX));
     }
+
+#ifndef Q_OS_WIN
+    void emptyRootWithDifferentCaseDoesNotBlockReattach() {
+        // On case-sensitive filesystems (Linux), an empty watched root whose name differs only in
+        // case from an active watched root must not be treated as an offline ancestor of that root.
+        const QString upper = QDir::cleanPath(m_tmp->path() + "/Photos");
+        const QString lower = QDir::cleanPath(m_tmp->path() + "/photos");
+        QVERIFY(QDir().mkpath(upper));
+        QVERIFY(QDir().mkpath(lower));
+        if (QFileInfo(upper).canonicalFilePath() == QFileInfo(lower).canonicalFilePath()) {
+            QSKIP("filesystem is case-insensitive");
+        }
+        QVERIFY(m_db->upsertWatchedFolder(upper, 1) > 0); // stays empty (looks offline)
+        QVERIFY(m_db->upsertWatchedFolder(lower, 1) > 0);
+        QVERIFY(writeMedia(lower + "/Trip/a.jpg", "case-a"));
+        QVERIFY(writeMedia(lower + "/Trip/b.jpg", "case-b"));
+        QVERIFY(scan(lower));
+        const qint64 album = m_db->createAlbum("Best of");
+        const qint64 idA = decorate(lower + "/Trip/a.jpg", album);
+        QVERIFY(idA > 0);
+
+        QVERIFY(QFile::rename(lower + "/Trip/a.jpg", lower + "/Trip/renamed.jpg"));
+        QVERIFY(scan(lower));
+
+        const Row renamed = rowAt(lower + "/Trip/renamed.jpg");
+        QCOMPARE(renamed.id, idA);
+        QVERIFY(hasAllDecorations(renamed, album));
+    }
+#endif
 };
 
 QTEST_GUILESS_MAIN(TestReattachExternalRename)

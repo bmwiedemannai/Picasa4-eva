@@ -882,9 +882,14 @@ private:
             }
         }
         bool underWatchedRoot = false;
+#ifdef Q_OS_WIN
+        constexpr Qt::CaseSensitivity pathCase = Qt::CaseInsensitive;
+#else
+        constexpr Qt::CaseSensitivity pathCase = Qt::CaseSensitive;
+#endif
         for (Root& r : roots) {
             const QString prefix = r.path.endsWith('/') ? r.path : (r.path + '/');
-            if (path.compare(r.path, Qt::CaseInsensitive) != 0 && !path.startsWith(prefix, Qt::CaseInsensitive)) continue;
+            if (path.compare(r.path, pathCase) != 0 && !path.startsWith(prefix, pathCase)) continue;
             if (r.online < 0) {
                 const QDir dir(r.path);
                 r.online = (dir.exists() && !dir.isEmpty()) ? 1 : 0;
@@ -906,6 +911,11 @@ private:
 
 // Must probe the same candidates, in the same order, as the query in upsertMediaItemUnlocked()
 void DatabaseManager::probeReattachCandidates(const QVector<MediaRecord>& items, GoneFileCheck& gone) {
+    const bool anyFingerprint = std::any_of(items.begin(), items.end(), [](const MediaRecord& item) {
+        return !item.fileFingerprint.isEmpty();
+    });
+    if (!anyFingerprint) return;
+
     QSqlDatabase db = openConnection("read");
     QSqlQuery known(db);
     known.prepare("SELECT 1 FROM media_items WHERE full_path = :fp");

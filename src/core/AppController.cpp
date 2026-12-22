@@ -41,8 +41,6 @@
 #include <shlobj.h>
 #elif defined(Q_OS_MACOS)
 #include <mach/mach.h>
-#elif defined(Q_OS_LINUX)
-#include <unistd.h>
 #endif
 #ifdef Q_OS_UNIX
 #include <sys/stat.h>
@@ -594,7 +592,18 @@ void AppController::renameCollection(qint64 collectionId, const QString& collect
     QString trimmed = newName.trimmed();
     if (trimmed.isEmpty() || collectionId <= 0) return;
 
+    const QString oldPath = QDir::cleanPath(sourcePath);
     QString newSourcePath;
+    bool caseOnlyRename = false;
+    bool watchersSuppressed = false;
+    auto restoreWatchers = [&]() {
+        if (m_scanner && watchersSuppressed) {
+            m_scanner->refreshWatchers();
+            m_scanner->setWatchSuppressed(false);
+            watchersSuppressed = false;
+        }
+    };
+
     if (collectionType == "folder" && !sourcePath.isEmpty()) {
         if (!isValidFolderRenameTarget(trimmed)) {
             m_statusText = tr("Invalid folder name or parent directory.");
@@ -604,8 +613,11 @@ void AppController::renameCollection(qint64 collectionId, const QString& collect
         QFileInfo fi(sourcePath);
         QDir parentDir = fi.dir();
         QString targetPath = QDir::cleanPath(parentDir.absoluteFilePath(trimmed));
-        if (targetPath != QDir::cleanPath(sourcePath)) {
-            if (QFileInfo::exists(targetPath)) {
+        if (targetPath != oldPath) {
+#ifdef Q_OS_WIN
+            caseOnlyRename = (oldPath.compare(targetPath, Qt::CaseInsensitive) == 0);
+#endif
+            if (!caseOnlyRename && QFileInfo::exists(targetPath)) {
                 m_statusText = tr("Cannot rename folder: destination already exists");
                 emit statusTextChanged();
                 return;
@@ -613,17 +625,14 @@ void AppController::renameCollection(qint64 collectionId, const QString& collect
             if (m_scanner) {
                 m_scanner->setWatchSuppressed(true);
                 m_scanner->unwatchTree(sourcePath);
+                watchersSuppressed = true;
             }
             if (!parentDir.rename(fi.fileName(), trimmed)) {
-                if (m_scanner) {
-                    m_scanner->refreshWatchers();
-                    m_scanner->setWatchSuppressed(false);
-                }
+                restoreWatchers();
                 m_statusText = tr("Failed to rename folder on disk (check permissions or open files)");
                 emit statusTextChanged();
                 return;
             }
-            if (m_scanner) m_scanner->setWatchSuppressed(false);
             newSourcePath = targetPath;
         }
     }
@@ -632,22 +641,21 @@ void AppController::renameCollection(qint64 collectionId, const QString& collect
         m_statusText = tr("Renamed to \"%1\"").arg(trimmed);
         emit statusTextChanged();
         emit watchedFoldersChanged();
-        m_scanner->refreshWatchers();
-        reloadLibrary();
-    } else if (!newSourcePath.isEmpty()) {
-        const QString oldPath = QDir::cleanPath(sourcePath);
-        if (m_scanner) m_scanner->setWatchSuppressed(true);
-        const bool restored = !QFileInfo::exists(oldPath) && QDir().rename(newSourcePath, oldPath);
         if (m_scanner) {
             m_scanner->refreshWatchers();
-            m_scanner->setWatchSuppressed(false);
+            if (watchersSuppressed) m_scanner->setWatchSuppressed(false);
         }
+        reloadLibrary();
+    } else if (!newSourcePath.isEmpty()) {
+        const bool restored = (caseOnlyRename || !QFileInfo::exists(oldPath)) && QDir().rename(newSourcePath, oldPath);
+        restoreWatchers();
         m_statusText = restored
             ? tr("Failed to update the library database; the folder was not renamed")
             : tr("Failed to update the library database and could not undo the rename on disk: the folder is now \"%1\". Rescan to update the library.")
                   .arg(QDir::toNativeSeparators(newSourcePath));
         emit statusTextChanged();
     } else {
+        restoreWatchers();
         m_statusText = tr("Failed to update collection name in database");
         emit statusTextChanged();
     }

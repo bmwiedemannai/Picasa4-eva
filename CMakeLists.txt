@@ -21,8 +21,7 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS
 
 qt_standard_project_setup(REQUIRES 6.5)
 
-set(PICASA4EVA_SOURCES
-    src/main.cpp
+set(PICASA4EVA_CORE_SOURCES
     src/db/DatabaseManager.h
     src/db/DatabaseManager.cpp
     src/scanner/FolderScanner.h
@@ -57,7 +56,41 @@ set(PICASA4EVA_SOURCES
     src/core/AppController.cpp
 )
 
-qt_add_executable(Picasa4-eva ${PICASA4EVA_SOURCES})
+if(WIN32)
+    list(APPEND PICASA4EVA_CORE_SOURCES
+        src/scanner/WinRecursiveWatcher.h
+        src/scanner/WinRecursiveWatcher.cpp
+    )
+endif()
+
+add_library(picasa4eva_core STATIC ${PICASA4EVA_CORE_SOURCES})
+target_include_directories(picasa4eva_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(picasa4eva_core PUBLIC
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Qml
+    Qt6::Quick
+    Qt6::QuickControls2
+    Qt6::Sql
+    Qt6::Concurrent
+    Qt6::Multimedia
+    Qt6::Network
+)
+
+if(WIN32)
+    target_link_libraries(picasa4eva_core PUBLIC
+        shell32
+        ole32
+        oleaut32
+        gdi32
+        windowscodecs
+        portabledeviceguids
+        windowsapp
+    )
+endif()
+
+qt_add_executable(Picasa4-eva src/main.cpp)
+target_link_libraries(Picasa4-eva PRIVATE picasa4eva_core)
 
 qt_add_qml_module(Picasa4-eva
     URI Picasa4Eva
@@ -98,14 +131,8 @@ if(TS_FILES)
 endif()
 
 if(WIN32)
-    target_sources(Picasa4-eva PRIVATE
-        resources/luminaphoto.rc
-        src/scanner/WinRecursiveWatcher.h
-        src/scanner/WinRecursiveWatcher.cpp
-    )
+    target_sources(Picasa4-eva PRIVATE resources/luminaphoto.rc)
 endif()
-
-target_include_directories(Picasa4-eva PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
 option(ENABLE_CRASH_DIAGNOSTICS "Build with crash minidump handler and file logging" OFF)
 if(ENABLE_CRASH_DIAGNOSTICS)
@@ -117,30 +144,6 @@ if(ENABLE_CRASH_DIAGNOSTICS)
     if(WIN32)
         target_link_libraries(Picasa4-eva PRIVATE dbghelp)
     endif()
-endif()
-
-target_link_libraries(Picasa4-eva PRIVATE
-    Qt6::Core
-    Qt6::Gui
-    Qt6::Qml
-    Qt6::Quick
-    Qt6::QuickControls2
-    Qt6::Sql
-    Qt6::Concurrent
-    Qt6::Multimedia
-    Qt6::Network
-)
-
-if(WIN32)
-    target_link_libraries(Picasa4-eva PRIVATE
-        shell32
-        ole32
-        oleaut32
-        gdi32
-        windowscodecs
-        portabledeviceguids
-        windowsapp
-    )
 endif()
 
 set_target_properties(Picasa4-eva PROPERTIES
