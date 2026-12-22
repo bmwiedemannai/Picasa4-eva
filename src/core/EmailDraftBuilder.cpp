@@ -10,12 +10,89 @@
 #include <QImage>
 #include <QImageReader>
 #include <QMimeDatabase>
+#include <QRegularExpression>
+#include <QSaveFile>
 #include <QSet>
 #include <QStandardPaths>
 #include <QTransform>
 #include <QUuid>
 
+#include <algorithm>
+
+#ifdef Q_OS_UNIX
+#include <unistd.h>
+#endif
+
 namespace {
+
+const QString kDraftFilePrefix = QStringLiteral("Picasa4-eva_Email_");
+
+bool ensurePrivateDir(const QString& dirPath) {
+    if (dirPath.isEmpty()) return false;
+    QDir().mkpath(dirPath);
+    // Check before chmod so a planted symlink/junction target is never touched.
+    const QFileInfo fi(dirPath);
+    if (fi.isSymLink() || fi.isJunction() || !fi.isDir()) return false;
+#ifdef Q_OS_UNIX
+    if (fi.ownerId() != static_cast<uint>(::geteuid())) return false;
+    QFile::setPermissions(dirPath, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+    if (QFileInfo(dirPath).permissions() & (QFileDevice::WriteGroup | QFileDevice::WriteOther)) return false;
+#endif
+    return true;
+}
+
+// Strips control chars to block header injection; encodes non-ASCII / long / "=?" via RFC 2047.
+QByteArray formatSubjectHeader(const QString& text) {
+    QString val = text;
+    for (QChar& c : val) {
+        if (c.category() == QChar::Other_Control || c == QChar::LineSeparator || c == QChar::ParagraphSeparator)
+            c = QLatin1Char(' ');
+    }
+    val = val.simplified();
+    const bool plainAscii = !val.contains(QLatin1String("=?")) && std::all_of(
+        val.cbegin(), val.cend(), [](QChar c) { return c.unicode() >= 0x20 && c.unicode() <= 0x7e; });
+    if (plainAscii && 9 + val.size() <= 78) return "Subject: " + val.toLatin1() + "\r\n";
+
+    // 39 raw UTF-8 bytes -> 52 base64 + 12 framing = 64 chars (<= 75/word, <= 76/line with "Subject: ").
+    QByteArrayList words;
+    QByteArray cur;
+    for (qsizetype i = 0; i < val.size();) {
+        const qsizetype u = (val.at(i).isHighSurrogate() && i + 1 < val.size() && val.at(i + 1).isLowSurrogate()) ? 2 : 1;
+        const QByteArray bytes = QStringView(val).mid(i, u).toUtf8();
+        i += u;
+        if (!cur.isEmpty() && cur.size() + bytes.size() > 39) {
+            words.push_back("=?UTF-8?B?" + cur.toBase64() + "?=");
+            cur.clear();
+        }
+        cur += bytes;
+    }
+    words.push_back("=?UTF-8?B?" + cur.toBase64() + "?=");
+    return "Subject: " + words.join("\r\n ") + "\r\n";
+}
+
+// Sanitizes attachment names to safe, unique ASCII ([A-Za-z0-9._-]) for universal MIME compatibility.
+QString sanitizeAsciiAttachmentName(const QString& filename, QSet<QString>& usedLower) {
+    static const QRegularExpression extRe(QStringLiteral("^[A-Za-z0-9]{1,10}$"));
+    static const QRegularExpression nonSafeRe(QStringLiteral("[^A-Za-z0-9.-]+"));
+    static const QRegularExpression trimRe(QStringLiteral("^[._-]+|[._-]+$"));
+
+    const QString leaf = filename.mid(qMax(filename.lastIndexOf('/'), filename.lastIndexOf('\\')) + 1);
+    const qsizetype dot = leaf.lastIndexOf('.');
+    const bool hasExt = dot > 0 && extRe.match(leaf.mid(dot + 1)).hasMatch();
+    const QString ext = hasExt ? leaf.mid(dot) : QString();
+
+    QString base = hasExt ? leaf.left(dot) : leaf;
+    base.replace(nonSafeRe, QStringLiteral("_")).truncate(64);
+    base.remove(trimRe);
+    if (base.isEmpty()) base = QStringLiteral("attachment");
+
+    QString name = base + ext;
+    for (int n = 2; usedLower.contains(name.toLower()); ++n) {
+        name = QStringLiteral("%1_%2%3").arg(base).arg(n).arg(ext);
+    }
+    usedLower.insert(name.toLower());
+    return name;
+}
 
 QByteArray toBase64Lines(const QByteArray& raw) {
     QByteArray b64 = raw.toBase64();
@@ -79,7 +156,8 @@ QString htmlEscape(const QString& s) {
 EmailDraftResult EmailDraftBuilder::buildDraftEml(const QVariantList& selectionTray,
                                                   qint64 maxTotalBytes,
                                                   const QHash<qint64, QString>& collectionDescriptions,
-                                                  MediaImageProvider* mediaProvider) {
+                                                  MediaImageProvider* mediaProvider,
+                                                  const QString& draftDir) {
     EmailDraftResult res;
     if (selectionTray.isEmpty()) {
         res.errorMessage = "Selection tray is empty.";
@@ -275,7 +353,7 @@ EmailDraftResult EmailDraftBuilder::buildDraftEml(const QVariantList& selectionT
     QByteArray eml;
     eml.append("X-Unsent: 1\r\n");
     eml.append("MIME-Version: 1.0\r\n");
-    eml.append(("Subject: Photos from " + albumLabel + "\r\n").toUtf8());
+    eml.append(formatSubjectHeader("Photos from " + albumLabel));
     eml.append(("Content-Type: multipart/mixed; boundary=\"" + mixedBoundary + "\"\r\n\r\n").toUtf8());
 
     // Part 1: multipart/related (HTML + inline CID thumbnails)
@@ -301,32 +379,72 @@ EmailDraftResult EmailDraftBuilder::buildDraftEml(const QVariantList& selectionT
     eml.append(("--" + relatedBoundary + "--\r\n\r\n").toUtf8());
 
     // Part 2..N: Full (or smart-resized) file attachments
+    QSet<QString> usedAttachmentNames;
     for (const auto& att : items) {
         if (att.data.isEmpty()) continue;
-        QString safeName = att.filename;
-        safeName.replace('"', '_');
+        const QByteArray safeName = sanitizeAsciiAttachmentName(att.filename, usedAttachmentNames).toLatin1();
         eml.append(("--" + mixedBoundary + "\r\n").toUtf8());
-        eml.append(("Content-Type: " + att.mimeType + "; name=\"" + safeName + "\"\r\n").toUtf8());
+        eml.append("Content-Type: " + att.mimeType.toLatin1() + "; name=\"" + safeName + "\"\r\n");
         eml.append("Content-Transfer-Encoding: base64\r\n");
-        eml.append(("Content-Disposition: attachment; filename=\"" + safeName + "\"\r\n\r\n").toUtf8());
+        eml.append("Content-Disposition: attachment; filename=\"" + safeName + "\"\r\n\r\n");
         eml.append(toBase64Lines(att.data));
         eml.append("\r\n");
     }
     eml.append(("--" + mixedBoundary + "--\r\n").toUtf8());
 
-    QString tempDir = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
-    QString emlPath = QDir(tempDir).filePath(
-        QString("Picasa4-eva_Email_%1.eml").arg(QDateTime::currentSecsSinceEpoch()));
-
-    QFile outFile(emlPath);
-    if (!outFile.open(QIODevice::WriteOnly)) {
-        res.errorMessage = "Could not write email draft file to temp directory.";
+    // The mail client opens the draft after we return, so only stale ones are removed.
+    const QString dir = draftDir.isEmpty() ? defaultDraftDir() : draftDir;
+    if (!ensurePrivateDir(dir)) {
+        res.errorMessage = "Could not create a private folder for the email draft.";
         return res;
     }
-    outFile.write(eml);
-    outFile.close();
+    if (draftDir.isEmpty()) {
+        cleanupStaleDrafts();
+    } else {
+        removeStaleDrafts(dir);
+    }
+
+    const QString emlPath = QDir(dir).filePath(
+        kDraftFilePrefix + QUuid::createUuid().toString(QUuid::Id128) + QLatin1String(".eml"));
+
+    QSaveFile outFile(emlPath);
+    if (!outFile.open(QIODevice::WriteOnly)) {
+        res.errorMessage = "Could not write email draft file.";
+        return res;
+    }
+    outFile.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    if (outFile.write(eml) != eml.size() || !outFile.commit()) {
+        res.errorMessage = "Could not write email draft file: " + outFile.errorString();
+        return res;
+    }
 
     res.success = true;
     res.emlPath = emlPath;
     return res;
+}
+
+QString EmailDraftBuilder::defaultDraftDir() {
+    return QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QLatin1String("/EmailDrafts");
+}
+
+int EmailDraftBuilder::removeStaleDrafts(const QString& dir, qint64 maxAgeSecs) {
+    if (dir.isEmpty()) return 0;
+    const QDateTime cutoff = QDateTime::currentDateTimeUtc().addSecs(-maxAgeSecs);
+    const auto entries = QDir(dir).entryInfoList({kDraftFilePrefix + QLatin1Char('*')},
+                                                 QDir::Files | QDir::NoSymLinks);
+    int removed = 0;
+    for (const QFileInfo& entry : entries) {
+        if (entry.isSymLink() || entry.isJunction() || !entry.isFile()) continue;
+#ifdef Q_OS_UNIX
+        if (entry.ownerId() != static_cast<uint>(::geteuid())) continue;
+#endif
+        if (entry.lastModified().toUTC() >= cutoff) continue;
+        if (QFile::remove(entry.absoluteFilePath())) ++removed;
+    }
+    return removed;
+}
+
+void EmailDraftBuilder::cleanupStaleDrafts() {
+    removeStaleDrafts(defaultDraftDir());
+    removeStaleDrafts(QStandardPaths::writableLocation(QStandardPaths::TempLocation));
 }

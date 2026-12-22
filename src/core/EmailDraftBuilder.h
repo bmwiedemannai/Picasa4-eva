@@ -20,5 +20,11 @@ public:
     static EmailDraftResult buildDraftEml(const QVariantList& selectionTray,
                                           qint64 maxTotalBytes = 19LL * 1024 * 1024,
                                           const QHash<qint64, QString>& collectionDescriptions = {},
-                                          MediaImageProvider* mediaProvider = nullptr);
+                                          MediaImageProvider* mediaProvider = nullptr,
+                                          const QString& draftDir = {});
+
+    static QString defaultDraftDir();
+    static int removeStaleDrafts(const QString& dir, qint64 maxAgeSecs = 24 * 3600);
+    // Also sweeps the system temp dir where older versions left drafts.
+    static void cleanupStaleDrafts();
 };
