@@ -815,7 +815,8 @@ QVariantMap UnifiedGalleryModel::adjacentMediaItem(qint64 currentMediaId, int dx
         return firstVisibleItem(m_scrollY);
     }
 
-    const auto& curMedia = mediaForCollection(colIdx);
+    // By value: the loops below can evict this collection from m_mediaCache.
+    const auto curMedia = mediaForCollection(colIdx);
     if (dx > 0) {
         if (mediaIdx + 1 < curMedia.size()) {
             return makeItemMap(m_collections[colIdx].col, curMedia[mediaIdx + 1]);
