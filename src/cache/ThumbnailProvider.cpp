@@ -242,9 +242,11 @@ void ThumbnailProvider::saveBlobThumbnail(const QString& key, const QImage& img)
 // 3. Native Windows WIC full-image decode followed by smooth downscaling.
 // 4. For `video/*` MIME types: `ffmpeg` frame extraction under a shared 4 s total timeout
 //    (trying `thumbnail=n=30`, then 1 s seek, then 0 s seek), falling back to a dark play-icon placeholder.
-// 5. Persists any non-null result to `thumbcache.db` via `saveBlobThumbnail`.
+// 5. Persists any decoded result to `thumbcache.db` via `saveBlobThumbnail`. A placeholder is not
+//    persisted; its key is remembered so that ffmpeg runs again for it only after a restart.
 QImage ThumbnailProvider::decodeAndSaveThumbnail(const QString& filePath, int targetSize, const QString& blobKey) {
     QImage img;
+    bool failed = false;
     QImageReader reader(filePath);
     reader.setAutoTransform(true);
     QSize orig = reader.size();
@@ -272,6 +274,10 @@ QImage ThumbnailProvider::decodeAndSaveThumbnail(const QString& filePath, int ta
         static thread_local QMimeDatabase mimeDb;
         QMimeType mime = mimeDb.mimeTypeForFile(filePath, QMimeDatabase::MatchExtension);
         if (mime.isValid() && mime.name().startsWith(QLatin1String("video/"))) {
+            {
+                QMutexLocker lock(&m_cacheMutex);
+                failed = m_failedKeys.contains(blobKey);
+            }
             QTemporaryDir tmpVidDir;
             const QString tmpVidPath = tmpVidDir.filePath(QStringLiteral("frame.jpg"));
             QElapsedTimer ffmpegTimer;
@@ -301,13 +307,14 @@ QImage ThumbnailProvider::decodeAndSaveThumbnail(const QString& filePath, int ta
             };
 
             QString scaleExpr = QString("scale=%1:%1:force_original_aspect_ratio=decrease").arg(targetSize);
-            if (!tryFfmpeg({"-i", filePath, "-vf", "thumbnail=n=30," + scaleExpr})) {
+            if (!failed && !tryFfmpeg({"-i", filePath, "-vf", "thumbnail=n=30," + scaleExpr})) {
                 if (!tryFfmpeg({"-ss", "00:00:01", "-i", filePath, "-vf", scaleExpr})) {
                     tryFfmpeg({"-ss", "00:00:00", "-i", filePath, "-vf", scaleExpr});
                 }
             }
 
             if (img.isNull()) {
+                failed = true;
                 img = QImage(targetSize, targetSize * 9 / 16, QImage::Format_RGB32);
                 img.fill(QColor(28, 30, 36));
                 QPainter p(&img);
@@ -326,7 +333,10 @@ QImage ThumbnailProvider::decodeAndSaveThumbnail(const QString& filePath, int ta
         }
     }
 
-    if (!img.isNull()) {
+    if (failed) {
+        QMutexLocker lock(&m_cacheMutex);
+        m_failedKeys.insert(blobKey);
+    } else if (!img.isNull()) {
         saveBlobThumbnail(blobKey, img);
     }
     return img;
@@ -337,6 +347,10 @@ bool ThumbnailProvider::ensureDiskThumbnail(const QString& filePath, int targetS
     if (filePath.isEmpty()) return false;
     const QString key = cacheKeyFor(filePath, targetSize, fileFingerprint);
     if (hasBlobThumbnail(key)) return false; // Already cached in thumbcache.db (0 hashing, 0 disk stat)
+    {
+        QMutexLocker lock(&m_cacheMutex);
+        if (m_failedKeys.contains(key)) return false;
+    }
     if (!QFileInfo::exists(filePath)) return false;
     QImage img = decodeAndSaveThumbnail(filePath, targetSize, key);
     return !img.isNull();
@@ -606,6 +620,7 @@ void ThumbnailProvider::clearCache() {
     {
         QMutexLocker lock(&m_cacheMutex);
         m_l1Cache.clear();
+        m_failedKeys.clear();
     }
     QMutexLocker dbLock(&m_dbWriteMutex);
     QSqlDatabase db = openBlobDb("write");

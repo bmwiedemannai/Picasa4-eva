@@ -3,6 +3,7 @@
 #include <QQuickAsyncImageProvider>
 #include <QCache>
 #include <QMutex>
+#include <QSet>
 #include <QWaitCondition>
 #include <QSqlDatabase>
 #include <QThreadPool>
@@ -72,6 +73,7 @@ private:
     QThreadPool m_preloadPool;
     QThreadPool m_idlePool;
     QCache<QString, QImage> m_l1Cache;
+    QSet<QString> m_failedKeys;
     mutable QMutex m_cacheMutex;
     mutable QMutex m_dbWriteMutex;
     QMutex m_scrollGateMutex;
