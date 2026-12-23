@@ -477,6 +477,10 @@ void FolderScanner::processPendingWatchEvents() {
     }
     auto dirs = m_pendingDirs;
     m_pendingDirs.clear();
+#ifndef Q_OS_WIN
+    // Sub-folders created since the last refresh need their own watch.
+    refreshWatchers();
+#endif
     for (const QString& d : dirs) {
         scanFolderAsync(d, false);
     }
