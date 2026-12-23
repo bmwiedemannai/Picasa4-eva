@@ -13,7 +13,6 @@
 #include <QSaveFile>
 #include <QDateTime>
 #include <QGuiApplication>
-#include <QImageReader>
 #include <QMap>
 #include <QPointer>
 #include <QSet>
@@ -22,7 +21,6 @@
 #include <QRegularExpression>
 #include <QScreen>
 #include <QStandardPaths>
-#include <QTransform>
 #include <QUuid>
 #include <QWindow>
 #include <algorithm>
@@ -30,7 +28,6 @@
 #include "MediaMetadataReader.h"
 #include "EmailDraftBuilder.h"
 #include "WinShareHelper.h"
-#include "cache/WinImageDecoder.h"
 
 #ifdef Q_OS_WIN
 #ifndef NOMINMAX
@@ -1982,15 +1979,7 @@ void AppController::shareItems(const QVariantList& items) {
                     img = mediaProvider->renderImage(src.fullPath, params);
                 }
                 if (img.isNull()) {
-                    QImageReader reader(src.fullPath);
-                    reader.setAutoTransform(true);
-                    img = reader.read();
-                    if (img.isNull()) {
-                        img = WinImageDecoder::loadWicImage(src.fullPath);
-                    }
-                    if (!img.isNull() && params.rotation != 0) {
-                        img = img.transformed(QTransform().rotate(params.rotation), Qt::SmoothTransformation);
-                    }
+                    img = MediaImageProvider::decodeImage(src.fullPath, params.rotation);
                 }
                 if (img.isNull()) continue;
 

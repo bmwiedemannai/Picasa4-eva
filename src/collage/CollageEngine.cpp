@@ -1,19 +1,14 @@
 #include "CollageEngine.h"
 
 #include "cache/MediaImageProvider.h"
-#ifdef Q_OS_WIN
-#include "cache/WinImageDecoder.h"
-#endif
 
 #include <QElapsedTimer>
 #include <QFont>
 #include <QFontMetrics>
-#include <QImageReader>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPainter>
 #include <QRectF>
-#include <QTransform>
 
 #include <algorithm>
 #include <cmath>
@@ -56,23 +51,7 @@ QImage loadPhotoForCollage(const CollageNode& node, MediaImageProvider* mediaPro
         QImage img = mediaProvider->renderImage(node.fullPath, params);
         if (!img.isNull()) return img;
     }
-
-    QImageReader reader(node.fullPath);
-    reader.setAutoTransform(true);
-    QImage img = reader.read();
-#ifdef Q_OS_WIN
-    if (img.isNull()) {
-        img = WinImageDecoder::loadWicImage(node.fullPath);
-    }
-#endif
-    if (img.isNull()) return {};
-
-    if (params.rotation != 0) {
-        QTransform tf;
-        tf.rotate(params.rotation);
-        img = img.transformed(tf, Qt::SmoothTransformation);
-    }
-    return img;
+    return MediaImageProvider::decodeImage(node.fullPath, params.rotation);
 }
 
 // Compute inner photo opening in normalized [0..1] coordinates of the outer node frame.

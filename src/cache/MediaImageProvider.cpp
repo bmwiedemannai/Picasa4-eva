@@ -406,16 +406,7 @@ QImage MediaImageProvider::loadBaseImage(const QString& filePath) {
         }
     }
 
-    QImageReader reader(filePath);
-    reader.setAutoTransform(true);
-    QImage img = reader.read();
-
-    if (img.isNull()) {
-        img = WinImageDecoder::loadWicImage(filePath);
-    }
-    if (img.isNull()) {
-        img = WinImageDecoder::loadShellThumbnail(filePath, 1024);
-    }
+    QImage img = decodeImage(filePath, 0, true);
 
     if (!img.isNull()) {
         QMutexLocker lock(&m_cacheMutex);
@@ -423,6 +414,25 @@ QImage MediaImageProvider::loadBaseImage(const QString& filePath) {
         if (costKb <= m_baseCache.maxCost()) {
             m_baseCache.insert(filePath, new QImage(img), costKb);
         }
+    }
+    return img;
+}
+
+QImage MediaImageProvider::decodeImage(const QString& filePath, int rotation, bool shellThumbnailFallback) {
+    QImageReader reader(filePath);
+    reader.setAutoTransform(true);
+    QImage img = reader.read();
+
+    if (img.isNull()) {
+        img = WinImageDecoder::loadWicImage(filePath);
+    }
+    if (img.isNull() && shellThumbnailFallback) {
+        img = WinImageDecoder::loadShellThumbnail(filePath, 1024);
+    }
+
+    const int rot = ((rotation % 360) + 360) % 360;
+    if (!img.isNull() && rot != 0) {
+        img = img.transformed(QTransform().rotate(rot), Qt::SmoothTransformation);
     }
     return img;
 }

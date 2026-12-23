@@ -8,13 +8,11 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
-#include <QImageReader>
 #include <QMimeDatabase>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
 #include <QStandardPaths>
-#include <QTransform>
 #include <QUuid>
 
 #include <algorithm>
@@ -103,23 +101,6 @@ QByteArray toBase64Lines(const QByteArray& raw) {
         out.append("\r\n");
     }
     return out;
-}
-
-QImage decodeFullImage(const QString& fullPath, int userRotation) {
-    QImageReader reader(fullPath);
-    reader.setAutoTransform(true);
-    QImage img = reader.read();
-    if (img.isNull()) {
-        img = WinImageDecoder::loadWicImage(fullPath);
-    }
-    if (img.isNull()) {
-        img = WinImageDecoder::loadShellThumbnail(fullPath, 1024);
-    }
-    int rot = ((userRotation % 360) + 360) % 360;
-    if (!img.isNull() && rot != 0) {
-        img = img.transformed(QTransform().rotate(rot), Qt::SmoothTransformation);
-    }
-    return img;
 }
 
 QByteArray encodeJpeg(const QImage& img, int maxEdge, int quality) {
@@ -234,7 +215,7 @@ EmailDraftResult EmailDraftBuilder::buildDraftEml(const QVariantList& selectionT
                 thumbImg = mediaProvider->renderImage(fullPath, editParams);
             }
             if (thumbImg.isNull()) {
-                thumbImg = decodeFullImage(fullPath, rot);
+                thumbImg = MediaImageProvider::decodeImage(fullPath, rot, true);
             }
         } else {
             thumbImg = WinImageDecoder::loadShellThumbnail(fullPath, 280);

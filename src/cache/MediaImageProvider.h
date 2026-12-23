@@ -37,6 +37,9 @@ public:
     void preloadImages(const QStringList& filePaths);
     void cacheStats(qint64& usedKb, qint64& maxKb, int& itemCount) const;
 
+    // Plain decode without cache or edits: QImageReader (EXIF-oriented), then WIC, optionally the Shell thumbnail.
+    static QImage decodeImage(const QString& filePath, int rotation = 0, bool shellThumbnailFallback = false);
+
 private:
     QImage loadBaseImage(const QString& filePath);
 
