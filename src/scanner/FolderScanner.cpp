@@ -270,6 +270,23 @@ void FolderScanner::scanDirectoryTree(const QString& rootPath, bool deepScan) {
         existingDirSet.insert(d);
     }
 
+#ifndef Q_OS_WIN
+    // Each directory needs its own watch. If this scan found a new one below a watched folder, refresh the
+    // watches, on the thread that owns m_watcher.
+    QMetaObject::invokeMethod(this, [this, dirsToScan]() {
+        if (m_watchSuppressed.load(std::memory_order_acquire)) return;
+        const QStringList watched = m_watcher.directories();
+        const QSet<QString> watchedSet(watched.begin(), watched.end());
+        if (!watchedSet.contains(dirsToScan.first())) return;
+        for (const QString& d : dirsToScan) {
+            if (!watchedSet.contains(d)) {
+                refreshWatchers();
+                return;
+            }
+        }
+    }, Qt::QueuedConnection);
+#endif
+
     struct ScannedEntry {
         QFileInfo fi;
         int mediaType = 0;
