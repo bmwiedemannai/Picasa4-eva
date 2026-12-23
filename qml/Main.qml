@@ -4128,7 +4128,7 @@ ApplicationWindow {
                                 Label { visible: !!window.activeMetadata.displayDate; text: window.activeMetadata.displayDate || ""; font.pixelSize: Math.round(11 * appController.uiFontScale); color: "#0f172a"; Layout.fillWidth: true }
 
                                 Label { visible: !!window.activeMetadata.camera; text: qsTr("Camera:"); font.bold: true; font.pixelSize: Math.round(11 * appController.uiFontScale); color: "#475569" }
-                                Label { visible: !!window.activeMetadata.camera; text: window.activeMetadata.camera || ""; font.pixelSize: Math.round(11 * appController.uiFontScale); color: "#0f172a"; Layout.fillWidth: true; wrapMode: Text.Wrap }
+                                Label { visible: !!window.activeMetadata.camera; text: window.activeMetadata.camera || ""; textFormat: Text.PlainText; font.pixelSize: Math.round(11 * appController.uiFontScale); color: "#0f172a"; Layout.fillWidth: true; wrapMode: Text.Wrap }
 
                                 Label { visible: !!window.activeMetadata.focalLength; text: qsTr("Focal Length:"); font.bold: true; font.pixelSize: Math.round(11 * appController.uiFontScale); color: "#475569" }
                                 Label { visible: !!window.activeMetadata.focalLength; text: (window.activeMetadata.focalLength || "") + (window.activeMetadata.focalLength35mm ? (" (" + window.activeMetadata.focalLength35mm + qsTr(" eq)")) : ""); font.pixelSize: Math.round(11 * appController.uiFontScale); color: "#0f172a"; Layout.fillWidth: true }
