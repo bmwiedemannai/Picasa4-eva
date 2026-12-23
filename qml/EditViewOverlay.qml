@@ -334,8 +334,7 @@ Rectangle {
     function loadItemState(item) {
         videoPlayer.stop()
         if (item && item.mediaType === 1) {
-            var p = item.fullPath.replace(/\\/g, "/")
-            videoPlayer.source = (p.startsWith("/") ? "file://" : "file:///") + p
+            videoPlayer.source = appController.localFileUrl(item.fullPath)
         } else {
             videoPlayer.source = ""
         }
