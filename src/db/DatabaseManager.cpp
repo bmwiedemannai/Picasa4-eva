@@ -9,6 +9,7 @@
 #include <QThread>
 #include <QDebug>
 #include <QHash>
+#include <QSet>
 
 #include <algorithm>
 #include <filesystem>
@@ -145,19 +146,52 @@ bool DatabaseManager::initialize(const QString& dbPath) {
         if (verQuery.exec("SELECT value FROM schema_meta WHERE key = 'schema_version' LIMIT 1;") && verQuery.next()) {
             dbVersion = verQuery.value(0).toString().toInt(&ok);
         }
-        if (!ok || dbVersion < CURRENT_SCHEMA_VERSION) {
+        if (!ok || dbVersion < OLDEST_UPGRADABLE_SCHEMA_VERSION) {
             qWarning() << "Incompatible database schema version. Found:" << (ok ? dbVersion : -1)
-                       << "Expected >=" << CURRENT_SCHEMA_VERSION;
+                       << "Expected >=" << OLDEST_UPGRADABLE_SCHEMA_VERSION;
             m_schemaIncompatible = true;
             return false;
         }
     }
 
-    return runMigrations(db);
+    // One transaction, so that a failed upgrade leaves the database as the older version wrote it
+    if (!db.transaction()) return false;
+    if (runMigrations(db) && db.commit()) return true;
+    db.rollback();
+    return false;
 }
 
 bool DatabaseManager::runMigrations(QSqlDatabase& db) {
     QSqlQuery q(db);
+
+    // Columns added to media_items since schema version 3. An existing table needs them before the indexes below
+    // can be created; a new database gets them from CREATE TABLE.
+    static const char* const addedColumns[][2] = {
+        {"gps_lat", "REAL DEFAULT 0.0"},
+        {"gps_lon", "REAL DEFAULT 0.0"},
+        {"missing_since", "INTEGER DEFAULT 0"},
+        {"metadata_json", "TEXT DEFAULT ''"},
+    };
+    QSet<QString> existingColumns;
+    if (q.exec("PRAGMA table_info(media_items);")) {
+        while (q.next()) existingColumns.insert(q.value(1).toString());
+    }
+    for (const auto& column : addedColumns) {
+        if (existingColumns.isEmpty() || existingColumns.contains(QLatin1String(column[0]))) continue;
+        if (!q.exec(QStringLiteral("ALTER TABLE media_items ADD COLUMN %1 %2;")
+                        .arg(QLatin1String(column[0]), QLatin1String(column[1])))) {
+            qWarning() << "Failed to add column" << column[0] << q.lastError().text();
+            return false;
+        }
+    }
+    // Version 3 stored has_gps without the coordinates. A negated mtime makes the next scan of the folder read the
+    // file again; a record flagged missing gets it back, because re-attachment matches on it.
+    if (!existingColumns.isEmpty() && !existingColumns.contains(QStringLiteral("gps_lat"))
+        && !q.exec("UPDATE media_items SET file_mtime = -file_mtime WHERE has_gps = 1 AND is_missing = 0;")) {
+        qWarning() << "Failed to queue geotagged files for a rescan:" << q.lastError().text();
+        return false;
+    }
+
     const QStringList statements = {
         R"(CREATE TABLE IF NOT EXISTS schema_meta (
             key TEXT PRIMARY KEY,
@@ -238,24 +272,10 @@ bool DatabaseManager::runMigrations(QSqlDatabase& db) {
         }
     }
 
-    // Additive migration: ensure missing_since exists on pre-existing databases
-    bool hasMissingSince = false;
-    if (q.exec("PRAGMA table_info(media_items);")) {
-        while (q.next()) {
-            if (q.value(1).toString() == QLatin1String("missing_since")) {
-                hasMissingSince = true;
-                break;
-            }
-        }
-    }
-    if (!hasMissingSince) {
-        if (!q.exec("ALTER TABLE media_items ADD COLUMN missing_since INTEGER DEFAULT 0;")) {
-            qWarning() << "Failed to add missing_since column:" << q.lastError().text();
-            return false;
-        }
-    }
-
-    q.prepare("INSERT OR IGNORE INTO schema_meta (key, value) VALUES ('schema_version', :v);");
+    // Never lowers the version of a database written by a newer release
+    q.prepare("INSERT INTO schema_meta (key, value) VALUES ('schema_version', :v) "
+              "ON CONFLICT(key) DO UPDATE SET value = excluded.value "
+              "WHERE CAST(schema_meta.value AS INTEGER) < CAST(excluded.value AS INTEGER);");
     q.bindValue(":v", QString::number(CURRENT_SCHEMA_VERSION));
     if (!q.exec()) {
         qWarning() << "Failed to write schema_version:" << q.lastError().text();
@@ -1143,7 +1163,8 @@ int DatabaseManager::removeMissingMediaInFolder(qint64 folderCollectionId, const
     const bool inTx = db.transaction();
     for (qint64 id : toMarkMissing) {
         QSqlQuery upd(db);
-        upd.prepare("UPDATE media_items SET is_missing = 1, missing_since = :now WHERE id = :id AND is_missing = 0");
+        upd.prepare("UPDATE media_items SET is_missing = 1, missing_since = :now, file_mtime = abs(file_mtime) "
+                    "WHERE id = :id AND is_missing = 0");
         upd.bindValue(":now", nowSec);
         upd.bindValue(":id", id);
         upd.exec();
@@ -1181,7 +1202,8 @@ int DatabaseManager::markMissingFoldersUnderRoot(const QString& rootPath, const 
     const bool inTx = db.transaction();
     for (qint64 colId : missingCols) {
         QSqlQuery upd(db);
-        upd.prepare("UPDATE media_items SET is_missing = 1, missing_since = :now WHERE folder_collection_id = :cid AND is_missing = 0");
+        upd.prepare("UPDATE media_items SET is_missing = 1, missing_since = :now, file_mtime = abs(file_mtime) "
+                    "WHERE folder_collection_id = :cid AND is_missing = 0");
         upd.bindValue(":now", nowSec);
         upd.bindValue(":cid", colId);
         if (upd.exec() && upd.numRowsAffected() > 0) {

@@ -93,18 +93,88 @@ private slots:
         QCOMPARE(db.getMediaById(mediaId).fullPath, QString("C:/photos/a.jpg"));
     }
 
-    void olderSchemaIsRejected() {
+    void unversionedSchemaIsRejected() {
         {
             DatabaseManager db;
             QVERIFY(db.initialize(dbPath()));
         }
-        rawQuery(QString("UPDATE schema_meta SET value = '%1' WHERE key = 'schema_version'")
-                     .arg(DatabaseManager::CURRENT_SCHEMA_VERSION - 1));
+        rawQuery("DELETE FROM schema_meta");
 
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Incompatible database schema version"));
         DatabaseManager db;
         QVERIFY(!db.initialize(dbPath()));
         QVERIFY(db.isSchemaIncompatible());
+    }
+
+    void newerSchemaVersionIsKept() {
+        {
+            DatabaseManager db;
+            QVERIFY(db.initialize(dbPath()));
+        }
+        rawQuery("UPDATE schema_meta SET value = '99'");
+
+        DatabaseManager db;
+        QVERIFY(db.initialize(dbPath()));
+        QCOMPARE(rawQuery("SELECT value FROM schema_meta").toInt(), 99);
+    }
+
+    void olderSchemaIsUpgraded() {
+        const QString schemaSql = "SELECT group_concat(c, ' ') FROM (SELECT m.name || '.' || p.name || ':' || p.type || ':' "
+                                  "|| COALESCE(p.dflt_value, '') AS c FROM sqlite_master m, pragma_table_info(m.name) p "
+                                  "UNION ALL SELECT name FROM sqlite_master WHERE type = 'index' ORDER BY 1)";
+        qint64 folderId = 0, geoId = 0, goneId = 0, plainId = 0, albumId = 0;
+        {
+            DatabaseManager db;
+            QVERIFY(db.initialize(dbPath()));
+            folderId = db.upsertFolderCollection("C:/trip", "trip", 0);
+            MediaRecord geo = makeRecord(folderId, "C:/trip/geo.jpg");
+            MediaRecord gone = makeRecord(folderId, "C:/trip/gone.jpg");
+            geo.hasGps = gone.hasGps = true;
+            geoId = db.upsertMediaItem(geo);
+            goneId = db.upsertMediaItem(gone);
+            plainId = db.upsertMediaItem(makeRecord(folderId, "C:/trip/plain.jpg"));
+            albumId = db.createAlbum("Best of", "");
+            QVERIFY(db.setMediaStarred(geoId, true) && db.addMediaToCollection(albumId, geoId));
+            QCOMPARE(db.removeMissingMediaInFolder(folderId, {"geo.jpg", "plain.jpg"}), 1);
+        }
+        const QString currentSchema = rawQuery(schemaSql).toString();
+
+        // Back to schema version 3 (949aa77) and its 40 columns: one added since then belongs in this list and
+        // in the upgrade.
+        for (const char* sql : {"DROP INDEX idx_media_gps_coords", "ALTER TABLE media_items DROP COLUMN gps_lat",
+                                "ALTER TABLE media_items DROP COLUMN gps_lon",
+                                "ALTER TABLE media_items DROP COLUMN missing_since",
+                                "ALTER TABLE media_items DROP COLUMN metadata_json",
+                                "UPDATE schema_meta SET value = '3'"}) {
+            rawQuery(sql);
+        }
+        QCOMPARE(rawQuery("SELECT COUNT(*) FROM sqlite_master m, pragma_table_info(m.name) "
+                          "WHERE m.name NOT LIKE 'sqlite_%'").toInt(), 40);
+
+        // With the index name taken the last step fails: nothing of the upgrade may remain.
+        rawQuery("CREATE TABLE idx_media_gps_coords (name_taken)");
+        const QString version3Schema = rawQuery(schemaSql).toString();
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Schema init failed"));
+        DatabaseManager db;
+        QVERIFY(!db.initialize(dbPath()));
+        QVERIFY(!db.isSchemaIncompatible());
+        QCOMPARE(rawQuery(schemaSql).toString(), version3Schema);
+        rawQuery("DROP TABLE idx_media_gps_coords");
+
+        QVERIFY(db.initialize(dbPath()));
+        QCOMPARE(rawQuery(schemaSql).toString(), currentSchema);
+        QCOMPARE(rawQuery("SELECT value FROM schema_meta").toInt(), DatabaseManager::CURRENT_SCHEMA_VERSION);
+        QVERIFY(db.getMediaById(geoId).isStarred);
+        QCOMPARE(db.getMediaForCollection(albumId, "album").size(), 1);
+        // Only the geotagged file that is still there is due for a re-read by the next scan, and only once.
+        const qint64 mtime = db.getMediaById(plainId).fileMtime;
+        QCOMPARE(db.getMediaById(goneId).fileMtime, mtime);
+        QCOMPARE(db.getMediaById(geoId).fileMtime, -mtime);
+        QVERIFY(db.initialize(dbPath()));
+        QCOMPARE(db.getMediaById(geoId).fileMtime, -mtime);
+        // Flagged missing before that scan, it has its mtime back for re-attachment.
+        QCOMPARE(db.removeMissingMediaInFolder(folderId, {"plain.jpg"}), 1);
+        QCOMPARE(db.getMediaById(geoId).fileMtime, mtime);
     }
 
     void mediaRoundTrip() {
