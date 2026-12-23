@@ -7,17 +7,12 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
-#include <QImageReader>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
-#include <QTransform>
 
 #include "cache/MediaImageProvider.h"
-#ifdef Q_OS_WIN
-#include "cache/WinImageDecoder.h"
-#endif
 
 namespace {
 
@@ -45,26 +40,7 @@ QImage loadPhotoImage(const MediaRecord& rec, MediaImageProvider* mediaProvider)
             return rendered;
         }
     }
-
-    QImageReader reader(rec.fullPath);
-    reader.setAutoTransform(true);
-    QImage img = reader.read();
-
-#ifdef Q_OS_WIN
-    if (img.isNull()) {
-        img = WinImageDecoder::loadWicImage(rec.fullPath);
-    }
-#endif
-
-    if (img.isNull()) return {};
-
-    const int normRot = ((rec.rotation % 360) + 360) % 360;
-    if (normRot != 0) {
-        QTransform tf;
-        tf.rotate(normRot);
-        img = img.transformed(tf, Qt::SmoothTransformation);
-    }
-    return img;
+    return MediaImageProvider::decodeImage(rec.fullPath, rec.rotation);
 }
 
 QString encodeJpegBase64(const QImage& img, int quality) {
