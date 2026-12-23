@@ -1757,7 +1757,8 @@ void AppController::exportItemsToFolder(const QVariantList& items, const QUrl& d
     for (const auto& v : items) {
         QVariantMap m = v.toMap();
         QString src = m["fullPath"].toString();
-        QString dst = destDir + "/" + QFileInfo(src).fileName();
+        if (QFileInfo(src).dir() == QDir(destDir)) continue;
+        QString dst = uniqueDestFilePath(destDir, QFileInfo(src).fileName());
         if (QFile::copy(src, dst)) ++exported;
     }
     m_statusText = tr("Exported %1 photo(s) to %2").arg(exported).arg(destDir);
