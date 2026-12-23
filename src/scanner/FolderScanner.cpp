@@ -241,11 +241,13 @@ void FolderScanner::scanFolderAsync(const QString& rootPath, bool watchAlways, b
     }
     emit scanStarted(cleanRoot);
     m_scanPool.start([this, cleanRoot, queueKey, deepScan]() {
+        {
+            QMutexLocker lock(&m_queueMutex);
+            m_queuedRoots.remove(queueKey);
+        }
         if (!m_cancelRequested.load(std::memory_order_acquire)) {
             scanDirectoryTree(cleanRoot, deepScan);
         }
-        QMutexLocker lock(&m_queueMutex);
-        m_queuedRoots.remove(queueKey);
     });
 }
 
