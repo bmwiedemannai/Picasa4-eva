@@ -179,6 +179,7 @@ public:
     Q_INVOKABLE void saveEditStack(qint64 mediaId, const QString& editJson);
     Q_INVOKABLE void locateOnDisk(const QString& fullPath);
     Q_INVOKABLE void openInExternalPlayer(const QString& fullPath);
+    Q_INVOKABLE QUrl localFileUrl(const QString& fullPath) const { return QUrl::fromLocalFile(fullPath); }
     Q_INVOKABLE void deleteFromDisk(qint64 mediaId, const QString& fullPath);
     Q_INVOKABLE void deleteItemsFromDisk(const QVariantList& items);
     Q_INVOKABLE QVariantMap moveMediaToFolder(const QVariantList& mediaIds, const QString& destFolderPath, bool createIfMissing = false);
