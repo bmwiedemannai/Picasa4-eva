@@ -246,26 +246,6 @@ Item {
         viewportChanged()
     }
 
-    function zoomAtPoint(newZoom, sx, sy) {
-        stopAnimation()
-        var clampedZ = Math.max(minZoom, Math.min(maxZoom, newZoom))
-        if (Math.abs(clampedZ - zoomLevel) < 0.0005) return
-
-        var worldSizeOld = Math.pow(2.0, zoomLevel) * 256.0
-        var ptWorldX = centerPixelX + (sx - width * 0.5)
-        var ptWorldY = Math.max(0.0, Math.min(worldSizeOld, centerPixelY + (sy - height * 0.5)))
-        var ptLon = worldXToLon(ptWorldX, zoomLevel)
-        var ptLat = worldYToLat(ptWorldY, zoomLevel)
-
-        zoomLevel = clampedZ
-        var worldSizeNew = Math.pow(2.0, clampedZ) * 256.0
-        var newCenterX = lonToWorldX(ptLon, clampedZ) - (sx - width * 0.5)
-        var newCenterY = Math.max(0.0, Math.min(worldSizeNew, latToWorldY(ptLat, clampedZ) - (sy - height * 0.5)))
-        centerLon = worldXToLon(newCenterX, clampedZ)
-        centerLat = worldYToLat(newCenterY, clampedZ)
-        viewportChanged()
-    }
-
     function smoothZoomToAtPoint(targetZoom, sx, sy, durationMs) {
         var clampedZ = Math.max(minZoom, Math.min(maxZoom, targetZoom))
         if (Math.abs(clampedZ - zoomLevel) < 0.0005) {

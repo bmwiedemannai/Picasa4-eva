@@ -740,11 +740,6 @@ void AppController::setCollectionSort(qint64 collectionId, int sortMode, bool so
     reloadLibrary();
 }
 
-void AppController::addMediaToAlbum(qint64 albumId, qint64 mediaId) {
-    m_db->addMediaToCollection(albumId, mediaId);
-    reloadLibrary();
-}
-
 void AppController::addMediaListToAlbum(qint64 albumId, const QVariantList& mediaIds) {
     if (albumId <= 0 || mediaIds.isEmpty()) return;
     QVector<qint64> ids;
