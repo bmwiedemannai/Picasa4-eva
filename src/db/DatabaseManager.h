@@ -101,6 +101,8 @@ class DatabaseManager : public QObject {
     Q_OBJECT
 public:
     static constexpr int CURRENT_SCHEMA_VERSION = 5;
+    // Older databases are refused: raise this for a change that adding a column cannot make, or write the upgrade.
+    static constexpr int OLDEST_UPGRADABLE_SCHEMA_VERSION = 3;
 
     explicit DatabaseManager(QObject* parent = nullptr);
     ~DatabaseManager();
