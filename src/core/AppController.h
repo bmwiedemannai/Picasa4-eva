@@ -167,7 +167,6 @@ public:
     Q_INVOKABLE void updateCollectionDescription(qint64 collectionId, const QString& desc);
     Q_INVOKABLE void setCollectionDate(qint64 collectionId, bool automatic, qint64 customDateEpoch);
     Q_INVOKABLE void setCollectionSort(qint64 collectionId, int sortMode, bool sortDesc);
-    Q_INVOKABLE void addMediaToAlbum(qint64 albumId, qint64 mediaId);
     Q_INVOKABLE void addMediaListToAlbum(qint64 albumId, const QVariantList& mediaIds);
     Q_INVOKABLE void addTrayToAlbum(qint64 albumId);
     Q_INVOKABLE void removeMediaListFromAlbum(qint64 albumId, const QVariantList& mediaIds);

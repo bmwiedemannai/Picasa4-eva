@@ -569,11 +569,6 @@ bool UnifiedGalleryModel::locateMedia(qint64 mediaId, int& outColIdx, int& outMe
     return false;
 }
 
-double UnifiedGalleryModel::yOffsetForCollection(qint64 collectionId) const {
-    const int idx = m_collectionIndexMap.value(collectionId, -1);
-    return (idx >= 0) ? m_collections[idx].headerY : 0.0;
-}
-
 int UnifiedGalleryModel::rowIndexForCollection(qint64 collectionId) const {
     const int idx = m_collectionIndexMap.value(collectionId, -1);
     return (idx >= 0) ? m_collections[idx].headerRow : -1;
@@ -664,41 +659,6 @@ int UnifiedGalleryModel::prevHeaderRowBeforeRow(int rowIndex) const {
                                [](const CollectionSpan& s, int val) { return s.headerRow < val; });
     if (it == m_collections.cbegin()) return m_collections.first().headerRow;
     return std::prev(it)->headerRow;
-}
-
-double UnifiedGalleryModel::nextHeaderY(double currentY) const {
-    const int row = nextHeaderRow(currentY);
-    return (row >= 0) ? yOffsetForRow(row) : 0.0;
-}
-
-double UnifiedGalleryModel::prevHeaderY(double currentY) const {
-    const int row = prevHeaderRow(currentY);
-    return (row >= 0) ? yOffsetForRow(row) : 0.0;
-}
-
-QStringList UnifiedGalleryModel::pathsNearY(double currentY, double viewportHeight) const {
-    QStringList paths;
-    if (m_collections.isEmpty()) return paths;
-
-    const double minY = qMax(0.0, currentY - viewportHeight);
-    const double maxY = qMin(m_totalHeight, currentY + viewportHeight * 3.0);
-    const int startCol = qMax(0, collectionIndexAtY(minY));
-    const int endCol = qMax(startCol, collectionIndexAtY(maxY));
-    const double rHeight = thumbRowHeight();
-
-    for (int c = startCol; c <= endCol && c < m_collections.size(); ++c) {
-        const auto& span = m_collections[c];
-        if (span.thumbRowCount <= 0) continue;
-        const auto& media = mediaForCollection(c);
-        const int firstLocal = qMax(0, static_cast<int>((minY - (span.headerY + m_headerHeight)) / rHeight));
-        const int lastLocal = qMin(span.thumbRowCount - 1, static_cast<int>((maxY - (span.headerY + m_headerHeight)) / rHeight));
-        const int startM = firstLocal * m_columns;
-        const int endM = qMin((lastLocal + 1) * m_columns, static_cast<int>(media.size()));
-        for (int j = startM; j < endM; ++j) {
-            paths.push_back(media[j].fullPath);
-        }
-    }
-    return paths;
 }
 
 QVector<ThumbnailTarget> UnifiedGalleryModel::thumbTargetsNearY(double currentY, double viewportHeight) const {

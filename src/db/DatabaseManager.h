@@ -45,7 +45,6 @@ struct MediaRecord {
     bool hasGps = false;
     double gpsLat = 0.0;
     double gpsLon = 0.0;
-    bool isMissing = false;
     QString fileFingerprint;
     QString editStackJson;
     QString metadataJson;

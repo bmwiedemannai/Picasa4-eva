@@ -120,7 +120,7 @@ SQLite (DatabaseManager)
   * Smooth collection jumps (`smoothScrollAnim`) → `setScrollY(desiredModelY)`
   * Middle-mouse autoscroll (`autoscrollAnim`) → `scrollBy(step)`
   * Custom scrollbar drag (`galleryScrollBar`) → `setScrollY(progress * maxModelY)`
-* `onViewportChanged` updates `galleryView.scrollProgress`, `currentCollectionThumbRatio`, the active left-pane collection, and restarts `preloadTimer` (which calls `pathsNearY()` to warm `ThumbnailProvider`).
+* `onViewportChanged` updates `galleryView.scrollProgress`, `currentCollectionThumbRatio`, the active left-pane collection, and restarts `preloadTimer` (which calls `preloadViewport()` to warm `ThumbnailProvider`).
 
 ### Lookups & In-Place Mutations
 * **O(log C) spatial queries:** `rowAtY()`, `yOffsetForRow()`, `rowHeightForRow()`, `collectionIdAtY()`, `collectionHeightAtY()`, and `nextHeaderRow()` / `prevHeaderRow()` all binary-search `m_collections` directly without touching SQLite.

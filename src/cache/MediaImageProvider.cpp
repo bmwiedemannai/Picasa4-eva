@@ -80,27 +80,6 @@ private:
     QImage m_image;
 };
 
-void computePercentileBounds(const std::array<int, 256>& hist, int total, int& loOut, int& hiOut) {
-    int lowThresh = qMax(1, total / 100);
-    int highThresh = total - lowThresh;
-    int acc = 0;
-    loOut = 0;
-    hiOut = 255;
-    for (int i = 0; i < 256; ++i) {
-        acc += hist[i];
-        if (acc >= lowThresh) { loOut = i; break; }
-    }
-    acc = 0;
-    for (int i = 0; i < 256; ++i) {
-        acc += hist[i];
-        if (acc >= highThresh) { hiOut = i; break; }
-    }
-    if (hiOut <= loOut + 4) {
-        loOut = 0;
-        hiOut = 255;
-    }
-}
-
 // Picasa 3 native 0.5% clip-point finder (ops_levels_analysis.py)
 void computePicasaClipPoints(const std::array<int, 256>& hist, int totalSamples, int& loOut, int& hiOut) {
     const int threshold = qMax(1, static_cast<int>(std::lround(totalSamples * 0.005)));

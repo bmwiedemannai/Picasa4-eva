@@ -65,7 +65,6 @@ public:
                                       bool videosOnly = false, bool geotaggedOnly = false,
                                       int mediaSortMode = 0, bool mediaSortReversed = false);
 
-    Q_INVOKABLE double yOffsetForCollection(qint64 collectionId) const;
     Q_INVOKABLE int rowIndexForCollection(qint64 collectionId) const;
     Q_INVOKABLE double yOffsetForRow(int rowIndex) const;
     Q_INVOKABLE double totalContentHeight() const;
@@ -77,9 +76,6 @@ public:
     Q_INVOKABLE int prevHeaderRow(double currentModelY) const;
     Q_INVOKABLE int nextHeaderRowAfterRow(int rowIndex) const;
     Q_INVOKABLE int prevHeaderRowBeforeRow(int rowIndex) const;
-    Q_INVOKABLE double nextHeaderY(double currentY) const;
-    Q_INVOKABLE double prevHeaderY(double currentY) const;
-    Q_INVOKABLE QStringList pathsNearY(double currentY, double viewportHeight) const;
     QVector<ThumbnailTarget> thumbTargetsNearY(double currentY, double viewportHeight) const;
     Q_INVOKABLE QVariantList itemsForCollection(qint64 collectionId) const;
     Q_INVOKABLE QVariantList itemsInRange(qint64 fromId, qint64 toId) const;
