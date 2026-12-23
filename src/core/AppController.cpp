@@ -1013,9 +1013,11 @@ void AppController::deleteItemsFromDisk(const QVariantList& items) {
     (void)QtConcurrent::run(&m_jobPool, [this, db, targets, total, singleName]() {
         QStringList failedNames;
         for (const auto& t : targets) {
+            const QString dbPath = db ? db->getMediaById(t.id).fullPath : QString();
+            const QString path = dbPath.isEmpty() ? t.fullPath : dbPath;
             bool trashedOk = true;
-            if (QFileInfo::exists(t.fullPath)) {
-                trashedOk = QFile::moveToTrash(t.fullPath);
+            if (QFileInfo::exists(path)) {
+                trashedOk = QFile::moveToTrash(path);
             }
             if (trashedOk) {
                 if (db) db->deleteMediaRecord(t.id);
