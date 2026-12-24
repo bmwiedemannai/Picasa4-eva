@@ -186,9 +186,9 @@ Dialog {
                     LicenseCard {
                         heading: qsTr("Qt 6")
                         badge: qsTr("LGPL-3.0")
-                        description: qsTr("Uses Qt 6 (Core, Gui, Qml, Quick, QuickControls2, Sql, Concurrent, Multimedia, Network, image formats, and Qt5Compat). Copyright (C) The Qt Company Ltd. and other contributors. Qt libraries are dynamically linked and may be replaced with compatible versions under the LGPL terms.")
+                        description: qsTr("Uses Qt 6 (Core, Gui, Qml, Quick, QuickControls2, Sql, Concurrent, Multimedia, Network, and image formats). Copyright (C) The Qt Company Ltd. and other contributors. Qt libraries are dynamically linked and may be replaced with compatible versions under the LGPL terms.")
                         links: [
-                            { label: qsTr("Qt 6.8.1 Source Archive"), url: "https://download.qt.io/archive/qt/6.8/6.8.1/" },
+                            { label: qsTr("Qt 6.12.1 Source Archive"), url: "https://download.qt.io/archive/qt/6.12/6.12.1/" },
                             { label: qsTr("Qt Licensing"), url: "https://www.qt.io/licensing/" }
                         ]
                     }

@@ -10,13 +10,13 @@ following third-party components:
 
 -------------------------------------------------------------------------------
 1. Qt 6 (Core, Gui, Qml, Quick, QuickControls2, Sql, Concurrent, Multimedia,
-   Network, image formats, and Qt5Compat)
+   Network, and image formats)
 -------------------------------------------------------------------------------
 Copyright (C) The Qt Company Ltd. and other contributors.
 License: GNU Lesser General Public License v3.0 (LGPL-3.0-only) /
          GNU General Public License v2.0 or v3.0 (and commercial licenses).
 Website: https://www.qt.io/
-Source:  https://download.qt.io/archive/qt/6.8/6.8.1/
+Source:  https://download.qt.io/archive/qt/6.12/6.12.1/
 
 Qt libraries are dynamically linked and may be replaced by compatible versions
 in accordance with the terms of the LGPL. Full Qt license texts and third-party

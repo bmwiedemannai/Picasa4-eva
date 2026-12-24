@@ -14,14 +14,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Qt 6.8 (MSVC 2022 64-bit)
+      - name: Install Qt 6.12 (MSVC 2022 64-bit)
         uses: jurplel/install-qt-action@v4
         with:
-          version: '6.8.1'
+          version: '6.12.1'
           host: 'windows'
           target: 'desktop'
           arch: 'win64_msvc2022_64'
-          modules: 'qtimageformats qt5compat qtmultimedia'
+          modules: 'qtimageformats qtmultimedia'
+          # Required on Windows for Qt 6.11+ until aqtinstall releases a fix (jurplel/install-qt-action#374)
+          aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@076e1659807d0b362a3ed684d54c2e9c775eb9c7'
           cache: true
 
       - name: Setup MSVC Developer Command Prompt

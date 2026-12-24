@@ -25,15 +25,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ninja-build patchelf libgl1-mesa-dev libxkbcommon-dev libvulkan-dev libfontconfig1-dev libfreetype-dev libdbus-1-3
 
-      - name: Install Qt 6.8 (GCC 64-bit)
+      - name: Install Qt 6.12 (GCC 64-bit)
         id: install-qt
         uses: jurplel/install-qt-action@v4
         with:
-          version: '6.8.1'
+          version: '6.12.1'
           host: 'linux'
           target: 'desktop'
           arch: 'linux_gcc_64'
-          modules: 'qtimageformats qt5compat qtmultimedia'
+          modules: 'qtimageformats qtmultimedia'
           cache: true
 
       - name: Configure CMake
@@ -217,14 +217,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ninja-build libgl1-mesa-dev libxkbcommon-dev libvulkan-dev libfontconfig1-dev libfreetype-dev libdbus-1-3
 
-      - name: Install Qt 6.8 (GCC 64-bit)
+      - name: Install Qt 6.12 (GCC 64-bit)
         uses: jurplel/install-qt-action@v4
         with:
-          version: '6.8.1'
+          version: '6.12.1'
           host: 'linux'
           target: 'desktop'
           arch: 'linux_gcc_64'
-          modules: 'qtimageformats qt5compat qtmultimedia'
+          modules: 'qtimageformats qtmultimedia'
           cache: true
 
       - name: Configure CMake (with tests)

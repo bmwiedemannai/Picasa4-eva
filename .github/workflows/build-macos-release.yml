@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   build-macos:
-    runs-on: macos-14
+    runs-on: macos-15
 
     steps:
       - name: Checkout repository
@@ -17,14 +17,14 @@ jobs:
       - name: Install Ninja
         run: brew install ninja
 
-      - name: Install Qt 6.8 (macOS)
+      - name: Install Qt 6.12 (macOS)
         uses: jurplel/install-qt-action@v4
         with:
-          version: '6.8.1'
+          version: '6.12.1'
           host: 'mac'
           target: 'desktop'
           arch: 'clang_64'
-          modules: 'qtimageformats qt5compat qtmultimedia'
+          modules: 'qtimageformats qtmultimedia'
           cache: true
 
       - name: Configure CMake
