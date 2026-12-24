@@ -14,8 +14,17 @@
 #include <cstdint>
 #include "db/DatabaseManager.h"
 
+class ThumbnailResponse;
+
 class ThumbnailProvider : public QQuickAsyncImageProvider {
+    friend class ThumbnailResponse;
 public:
+    enum class ScrollMode {
+        Normal = 0,     // L1 + L2 + L3 allowed, preloads & idle warmup allowed
+        CacheOnly = 1,  // L1 + L2 allowed (L3 deferred until Normal), preloads & idle warmup paused
+        Fast = 2        // L1 only (L2 and L3 deferred), preloads & idle warmup paused
+    };
+
     explicit ThumbnailProvider(const QString& cacheDir);
     ~ThumbnailProvider() override;
 
@@ -26,15 +35,27 @@ public:
     void startIdleWarmup(const QVector<ThumbnailTarget>& targets, int targetSize = 320);
     void setIdleWarmupPaused(bool paused);
     void setFastScrolling(bool fast);
+    void setScrollMode(ScrollMode mode);
+    ScrollMode scrollMode() const;
     void clearCache();
     QString vacuumBlobCache(const QVector<ThumbnailTarget>& activeTargets);
     void cacheStats(qint64& usedKb, qint64& maxKb, int& itemCount) const;
 
     QImage loadOrGenerateThumbnail(const QString& filePath, int targetSize, const QString& fileFingerprint = {});
+    QImage loadCachedThumbnail(const QString& filePath, int targetSize, const QString& fileFingerprint = {});
+    QImage decodeThumbnailFromSource(const QString& filePath, int targetSize, const QString& fileFingerprint = {});
     bool waitWhileFastScrolling(const std::atomic<bool>& canceled);
     void notifyResponseCanceled();
 
 private:
+    enum class ParkResult {
+        Parked,
+        ProceedToL3,
+        Canceled
+    };
+
+    ParkResult tryParkForL3(ThumbnailResponse* response, const std::atomic<bool>& canceled);
+    bool cancelResponse(ThumbnailResponse* response);
     QSqlDatabase openBlobDb(const QString& role) const;
     void initBlobDb();
     static QString cacheKeyFor(const QString& filePath, int targetSize, const QString& fileFingerprint);
@@ -55,7 +76,8 @@ private:
     mutable QMutex m_dbWriteMutex;
     QMutex m_scrollGateMutex;
     QWaitCondition m_scrollGateCond;
-    std::atomic<bool> m_fastScrolling{false};
+    QVector<ThumbnailResponse*> m_deferredL3Responses;
+    std::atomic<ScrollMode> m_scrollMode{ScrollMode::Normal};
     std::atomic<bool> m_stopIdle{false};
     std::atomic<bool> m_idlePaused{false};
     std::atomic<uint64_t> m_idleGeneration{0};

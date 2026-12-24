@@ -25,6 +25,7 @@
 #include "WinImageDecoder.h"
 
 class ThumbnailResponse : public QQuickImageResponse, public QRunnable {
+    friend class ThumbnailProvider;
 public:
     // Async decode response
     ThumbnailResponse(ThumbnailProvider* provider, const QString& filePath, int targetSize,
@@ -42,18 +43,45 @@ public:
 
     void cancel() override {
         m_canceled.store(true, std::memory_order_release);
-        if (m_provider) {
-            m_provider->notifyResponseCanceled();
+        if (ThumbnailProvider* provider = m_provider.load(std::memory_order_acquire)) {
+            provider->cancelResponse(this);
         }
     }
 
     void run() override {
-        if (m_provider && !m_canceled.load(std::memory_order_acquire)) {
-            // Defer disk/source decoding while user is fast-scrubbing; canceled off-screen rows exit immediately.
-            if (m_provider->waitWhileFastScrolling(m_canceled) && !m_canceled.load(std::memory_order_acquire)) {
-                m_image = m_provider->loadOrGenerateThumbnail(m_filePath, m_targetSize, m_fileFingerprint);
+        ThumbnailProvider* provider = m_provider.load(std::memory_order_acquire);
+        if (!provider || m_canceled.load(std::memory_order_acquire)) {
+            emit finished();
+            return;
+        }
+
+        // Defer disk/cache reads while user is fast-scrubbing (L1-only mode); canceled rows exit immediately.
+        if (!provider->waitWhileFastScrolling(m_canceled) || m_canceled.load(std::memory_order_acquire)) {
+            emit finished();
+            return;
+        }
+
+        // Phase 1: L1 RAM + L2 SQLite blob lookup (allowed in both CacheOnly and Normal modes).
+        if (!m_l2Attempted) {
+            m_image = provider->loadCachedThumbnail(m_filePath, m_targetSize, m_fileFingerprint);
+            if (!m_image.isNull() || m_canceled.load(std::memory_order_acquire)) {
+                emit finished();
+                return;
             }
         }
+
+        // Phase 2: L3 source decode is only allowed in Normal mode.
+        // If still dragging/scrolling (CacheOnly or Fast), park without holding a worker thread.
+        const auto parkResult = provider->tryParkForL3(this, m_canceled);
+        if (parkResult == ThumbnailProvider::ParkResult::Parked) {
+            return; // Do not touch `this` after parking; another thread now owns resuming or finishing it.
+        }
+        if (parkResult == ThumbnailProvider::ParkResult::Canceled) {
+            emit finished();
+            return;
+        }
+
+        m_image = provider->decodeThumbnailFromSource(m_filePath, m_targetSize, m_fileFingerprint);
         emit finished();
     }
 
@@ -62,11 +90,13 @@ public:
     }
 
 private:
-    ThumbnailProvider* m_provider;
+    std::atomic<ThumbnailProvider*> m_provider;
     QString m_filePath;
     int m_targetSize;
     QString m_fileFingerprint;
     std::atomic<bool> m_canceled{false};
+    bool m_l2Attempted{false}; // Protected by ThumbnailProvider::m_scrollGateMutex when parked/resumed
+    bool m_parked{false};      // Protected by ThumbnailProvider::m_scrollGateMutex
     QImage m_image;
 };
 
@@ -93,14 +123,21 @@ ThumbnailProvider::ThumbnailProvider(const QString& cacheDir)
 }
 
 // Coordinated teardown: signals idle workers to stop, releases any threads waiting on the
-// fast-scroll condition variable, discards queued tasks, and waits for all three pools to drain.
+// fast-scroll condition variable, drains parked L3 responses, discards queued tasks, and waits
+// for all three pools to drain.
 ThumbnailProvider::~ThumbnailProvider() {
     m_stopIdle.store(true, std::memory_order_release);
-    m_fastScrolling.store(false, std::memory_order_release);
+    m_scrollMode.store(ScrollMode::Normal, std::memory_order_release);
     m_idleGeneration.fetch_add(1, std::memory_order_acq_rel);
+    QVector<ThumbnailResponse*> toFinish;
     {
         QMutexLocker lock(&m_scrollGateMutex);
         m_scrollGateCond.wakeAll();
+        toFinish.swap(m_deferredL3Responses);
+        for (ThumbnailResponse* resp : toFinish) {
+            resp->m_parked = false;
+            resp->m_provider.store(nullptr, std::memory_order_release);
+        }
     }
     m_idlePool.clear();
     m_preloadPool.clear();
@@ -108,6 +145,9 @@ ThumbnailProvider::~ThumbnailProvider() {
     m_idlePool.waitForDone();
     m_preloadPool.waitForDone();
     m_pool.waitForDone();
+    for (ThumbnailResponse* resp : toFinish) {
+        QMetaObject::invokeMethod(resp, &QQuickImageResponse::finished, Qt::QueuedConnection);
+    }
 }
 
 // Returns a thread-local SQLite connection (`thumbblob_<role>_<threadId>`) to `thumbcache.db`.
@@ -302,13 +342,9 @@ bool ThumbnailProvider::ensureDiskThumbnail(const QString& filePath, int targetS
     return !img.isNull();
 }
 
-// Three-tier thumbnail lookup pipeline keyed by `fileFingerprint@targetSize`:
-// 1. L1 RAM (`m_l1Cache`): returns immediately under `m_cacheMutex` if already decoded.
-// 2. L2 SQLite (`thumbcache.db`): loads cached JPEG blob without touching the source file.
-// 3. L3 Source decode: invokes `decodeAndSaveThumbnail` (which also persists to L2).
-// Inserts any loaded/decoded image into L1 RAM with cost weighted by image size in KB.
-QImage ThumbnailProvider::loadOrGenerateThumbnail(const QString& filePath, int targetSize,
-                                                  const QString& fileFingerprint) {
+// Checks L1 RAM then L2 SQLite blob cache (promotes L2 hit into L1). Never touches the source file.
+QImage ThumbnailProvider::loadCachedThumbnail(const QString& filePath, int targetSize,
+                                              const QString& fileFingerprint) {
     const QString key = cacheKeyFor(filePath, targetSize, fileFingerprint);
 
     // L1 RAM Cache (direct file_fingerprint@size hit — zero hashing, zero disk stat)
@@ -321,12 +357,6 @@ QImage ThumbnailProvider::loadOrGenerateThumbnail(const QString& filePath, int t
 
     // L2 Single-File SQLite Blob Cache (thumbcache.db) — identical file_fingerprint@size key
     QImage img = loadBlobThumbnail(key);
-
-    // L3 Source Decode (DCT Scaled via QImageReader / WIC / Shell / ffmpeg)
-    if (img.isNull()) {
-        img = decodeAndSaveThumbnail(filePath, targetSize, key);
-    }
-
     if (!img.isNull()) {
         QMutexLocker lock(&m_cacheMutex);
         int costKb = qMax(1, static_cast<int>(img.sizeInBytes() / 1024));
@@ -335,13 +365,47 @@ QImage ThumbnailProvider::loadOrGenerateThumbnail(const QString& filePath, int t
     return img;
 }
 
-// Blocks a worker thread in 40 ms condition-variable waits while fast-scrolling is active so
-// off-screen rows can be canceled before wasting disk/decode work.
-// Returns true if decoding should proceed, or false if the request was canceled or the provider is stopping.
+// L3 source decode fallback (also persists to L2 and inserts into L1).
+QImage ThumbnailProvider::decodeThumbnailFromSource(const QString& filePath, int targetSize,
+                                                    const QString& fileFingerprint) {
+    const QString key = cacheKeyFor(filePath, targetSize, fileFingerprint);
+    {
+        QMutexLocker lock(&m_cacheMutex);
+        if (QImage* cached = m_l1Cache.object(key)) {
+            return *cached;
+        }
+    }
+
+    QImage img = decodeAndSaveThumbnail(filePath, targetSize, key);
+    if (!img.isNull()) {
+        QMutexLocker lock(&m_cacheMutex);
+        int costKb = qMax(1, static_cast<int>(img.sizeInBytes() / 1024));
+        m_l1Cache.insert(key, new QImage(img), costKb);
+    }
+    return img;
+}
+
+// Three-tier thumbnail lookup pipeline keyed by `fileFingerprint@targetSize`:
+// 1. L1 RAM (`m_l1Cache`): returns immediately under `m_cacheMutex` if already decoded.
+// 2. L2 SQLite (`thumbcache.db`): loads cached JPEG blob without touching the source file.
+// 3. L3 Source decode: invokes `decodeAndSaveThumbnail` (which also persists to L2).
+// Inserts any loaded/decoded image into L1 RAM with cost weighted by image size in KB.
+QImage ThumbnailProvider::loadOrGenerateThumbnail(const QString& filePath, int targetSize,
+                                                  const QString& fileFingerprint) {
+    QImage img = loadCachedThumbnail(filePath, targetSize, fileFingerprint);
+    if (img.isNull()) {
+        img = decodeThumbnailFromSource(filePath, targetSize, fileFingerprint);
+    }
+    return img;
+}
+
+// Blocks a worker thread in 40 ms condition-variable waits while in Fast (L1-only) scroll mode
+// so off-screen rows can be canceled before wasting L2/L3 work.
+// Returns true if CacheOnly or Normal processing should proceed, or false if canceled/stopping.
 bool ThumbnailProvider::waitWhileFastScrolling(const std::atomic<bool>& canceled) {
-    if (!m_fastScrolling.load(std::memory_order_acquire)) return true;
+    if (m_scrollMode.load(std::memory_order_acquire) != ScrollMode::Fast) return true;
     QMutexLocker lock(&m_scrollGateMutex);
-    while (m_fastScrolling.load(std::memory_order_acquire)
+    while (m_scrollMode.load(std::memory_order_acquire) == ScrollMode::Fast
            && !canceled.load(std::memory_order_acquire)
            && !m_stopIdle.load(std::memory_order_acquire)) {
         m_scrollGateCond.wait(&m_scrollGateMutex, 40);
@@ -349,17 +413,69 @@ bool ThumbnailProvider::waitWhileFastScrolling(const std::atomic<bool>& canceled
     return !canceled.load(std::memory_order_acquire) && !m_stopIdle.load(std::memory_order_acquire);
 }
 
+ThumbnailProvider::ParkResult ThumbnailProvider::tryParkForL3(ThumbnailResponse* response,
+                                                              const std::atomic<bool>& canceled) {
+    QMutexLocker lock(&m_scrollGateMutex);
+    if (canceled.load(std::memory_order_acquire) || m_stopIdle.load(std::memory_order_acquire)) {
+        return ParkResult::Canceled;
+    }
+    if (m_scrollMode.load(std::memory_order_acquire) == ScrollMode::Normal) {
+        return ParkResult::ProceedToL3;
+    }
+    response->m_l2Attempted = true;
+    response->m_parked = true;
+    m_deferredL3Responses.push_back(response);
+    return ParkResult::Parked;
+}
+
+bool ThumbnailProvider::cancelResponse(ThumbnailResponse* response) {
+    bool wasParked = false;
+    {
+        QMutexLocker lock(&m_scrollGateMutex);
+        if (response->m_parked) {
+            m_deferredL3Responses.removeOne(response);
+            response->m_parked = false;
+            wasParked = true;
+        }
+        m_scrollGateCond.wakeAll();
+    }
+    if (wasParked) {
+        QMetaObject::invokeMethod(response, &QQuickImageResponse::finished, Qt::QueuedConnection);
+    }
+    return wasParked;
+}
+
 void ThumbnailProvider::notifyResponseCanceled() {
     QMutexLocker lock(&m_scrollGateMutex);
     m_scrollGateCond.wakeAll();
 }
 
-void ThumbnailProvider::setFastScrolling(bool fast) {
-    const bool prev = m_fastScrolling.exchange(fast, std::memory_order_acq_rel);
-    if (prev && !fast) {
+void ThumbnailProvider::setScrollMode(ScrollMode mode) {
+    const ScrollMode prev = m_scrollMode.exchange(mode, std::memory_order_acq_rel);
+    QVector<ThumbnailResponse*> toResume;
+    {
         QMutexLocker lock(&m_scrollGateMutex);
-        m_scrollGateCond.wakeAll();
+        if (prev != mode && mode != ScrollMode::Fast) {
+            m_scrollGateCond.wakeAll();
+        }
+        if (mode == ScrollMode::Normal && !m_deferredL3Responses.isEmpty()) {
+            toResume.swap(m_deferredL3Responses);
+            for (ThumbnailResponse* resp : toResume) {
+                resp->m_parked = false;
+            }
+        }
     }
+    for (ThumbnailResponse* resp : toResume) {
+        m_pool.start(resp, 10);
+    }
+}
+
+ThumbnailProvider::ScrollMode ThumbnailProvider::scrollMode() const {
+    return m_scrollMode.load(std::memory_order_acquire);
+}
+
+void ThumbnailProvider::setFastScrolling(bool fast) {
+    setScrollMode(fast ? ScrollMode::Fast : ScrollMode::Normal);
 }
 
 // QML `image://thumb/` async provider entry point:
@@ -404,7 +520,7 @@ QQuickImageResponse* ThumbnailProvider::requestImageResponse(const QString& id, 
 void ThumbnailProvider::preloadPaths(const QVector<ThumbnailTarget>& targets, int targetSize) {
     // Discard stale queued preloads from previous scroll positions so fast scrolling never backs up
     m_preloadPool.clear();
-    if (m_fastScrolling.load(std::memory_order_acquire)) return;
+    if (m_scrollMode.load(std::memory_order_acquire) != ScrollMode::Normal) return;
 
     int queued = 0;
     for (const auto& entry : targets) {
@@ -417,7 +533,7 @@ void ThumbnailProvider::preloadPaths(const QVector<ThumbnailTarget>& targets, in
             if (m_l1Cache.contains(key)) continue;
         }
         m_preloadPool.start([this, path, targetSize, fp]() {
-            if (!m_fastScrolling.load(std::memory_order_acquire)) {
+            if (m_scrollMode.load(std::memory_order_acquire) == ScrollMode::Normal) {
                 loadOrGenerateThumbnail(path, targetSize, fp);
             }
         }, 1);
@@ -460,7 +576,7 @@ void ThumbnailProvider::startIdleWarmup(const QVector<ThumbnailTarget>& targets,
                 while (!m_stopIdle.load(std::memory_order_acquire) &&
                        m_idleGeneration.load(std::memory_order_acquire) == gen &&
                        (m_idlePaused.load(std::memory_order_acquire) ||
-                        m_fastScrolling.load(std::memory_order_acquire) ||
+                        m_scrollMode.load(std::memory_order_acquire) != ScrollMode::Normal ||
                         m_pool.activeThreadCount() > 0 ||
                         m_preloadPool.activeThreadCount() > 0)) {
                     QThread::msleep(200);

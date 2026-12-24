@@ -214,6 +214,7 @@ public:
     Q_INVOKABLE void preloadMedia(const QStringList& filePaths);
     Q_INVOKABLE void setIdleThumbnailsPaused(bool paused);
     Q_INVOKABLE void setFastScrolling(bool fast);
+    Q_INVOKABLE void setThumbnailScrollMode(int mode); // 0=normal (L1+L2+L3), 1=cache-only (L1+L2), 2=fast (L1 only)
     Q_INVOKABLE void openDatabaseFolder();
     Q_INVOKABLE QString vacuumThumbCache();
     Q_INVOKABLE void openExternalUrl(const QString& url);

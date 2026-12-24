@@ -3496,7 +3496,7 @@ ApplicationWindow {
                 repeat: false
                 onTriggered: {
                     if (!galleryScrollBar.dragging && !galleryView.autoscrollActive) {
-                        appController.setFastScrolling(false)
+                        appController.setThumbnailScrollMode(0)
                         preloadTimer.restart()
                     }
                 }
@@ -3508,6 +3508,65 @@ ApplicationWindow {
                 property bool hudActive: galleryScrollBar.dragging || galleryView.autoscrollActive
                 property string hudTitle: ""
                 property string hudSubtitle: ""
+                // 0 = Normal (L1+L2+L3), 1 = CacheOnly (L1+L2 while slow/paused), 2 = Fast (L1 only while scrubbing fast)
+                property int dragScrollMode: 0
+                property real dragWindowStartTime: 0
+                property real dragWindowStartY: 0
+
+                function setDragMode(mode) {
+                    if (dragScrollMode !== mode) {
+                        dragScrollMode = mode
+                        appController.setThumbnailScrollMode(mode)
+                    }
+                }
+
+                function updateDragVelocity() {
+                    var now = Date.now()
+                    var curY = appController.galleryModel.scrollY
+                    var dy = Math.abs(curY - dragWindowStartY)
+                    var dt = now - dragWindowStartTime
+                    var viewH = Math.max(1, galleryView.height)
+
+                    // Immediate escalation on large jump (e.g. track click or rapid yank)
+                    if (dy >= viewH * 0.5) {
+                        dragWindowStartTime = now
+                        dragWindowStartY = curY
+                        setDragMode(2)
+                        dragL2SettleTimer.restart()
+                        return
+                    }
+
+                    if (dt < 40) {
+                        return
+                    }
+
+                    var viewportsPerSec = (dy / viewH) / (dt / 1000.0)
+                    dragWindowStartTime = now
+                    dragWindowStartY = curY
+
+                    if (viewportsPerSec > 2.5) {
+                        setDragMode(2)
+                        dragL2SettleTimer.restart()
+                    } else if (dragScrollMode === 2 && viewportsPerSec <= 1.5) {
+                        dragL2SettleTimer.stop()
+                        setDragMode(1)
+                    } else if (dragScrollMode === 2) {
+                        dragL2SettleTimer.restart()
+                    }
+                }
+
+                Timer {
+                    id: dragL2SettleTimer
+                    interval: 100
+                    repeat: false
+                    onTriggered: {
+                        if (scrollDateHud.hudActive && scrollDateHud.dragScrollMode === 2) {
+                            scrollDateHud.dragWindowStartTime = Date.now()
+                            scrollDateHud.dragWindowStartY = appController.galleryModel.scrollY
+                            scrollDateHud.setDragMode(1)
+                        }
+                    }
+                }
 
                 function refreshHud() {
                     var totalH = appController.galleryModel.totalContentHeight()
@@ -3523,9 +3582,16 @@ ApplicationWindow {
                 onHudActiveChanged: {
                     if (hudActive) {
                         refreshHud()
-                        appController.setFastScrolling(true)
                         fastScrollSettleTimer.stop()
+                        dragL2SettleTimer.stop()
+                        dragWindowStartTime = Date.now()
+                        dragWindowStartY = appController.galleryModel.scrollY
+                        // Start in CacheOnly (L1+L2); escalate to Fast (L1 only) on rapid movement
+                        dragScrollMode = 1
+                        appController.setThumbnailScrollMode(1)
                     } else {
+                        dragL2SettleTimer.stop()
+                        dragScrollMode = 0
                         fastScrollSettleTimer.restart()
                     }
                 }
@@ -3535,6 +3601,7 @@ ApplicationWindow {
                     function onViewportChanged() {
                         if (scrollDateHud.hudActive) {
                             scrollDateHud.refreshHud()
+                            scrollDateHud.updateDragVelocity()
                         }
                     }
                 }

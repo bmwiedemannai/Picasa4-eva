@@ -2112,6 +2112,21 @@ void AppController::setFastScrolling(bool fast) {
     }
 }
 
+void AppController::setThumbnailScrollMode(int mode) {
+    if (!m_thumbs) return;
+    switch (mode) {
+    case 1:
+        m_thumbs->setScrollMode(ThumbnailProvider::ScrollMode::CacheOnly);
+        break;
+    case 2:
+        m_thumbs->setScrollMode(ThumbnailProvider::ScrollMode::Fast);
+        break;
+    default:
+        m_thumbs->setScrollMode(ThumbnailProvider::ScrollMode::Normal);
+        break;
+    }
+}
+
 void AppController::openDatabaseFolder() {
     if (!m_db) return;
     QString dbPath = m_db->databasePath();
