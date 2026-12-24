@@ -1,11 +1,6 @@
 name: Build Recycled Viewport Demo (Windows)
 
 on:
-  push:
-    branches: [ main, master ]
-    paths:
-      - 'examples/recycled-viewport-demo/**'
-      - '.github/workflows/build-demo-windows.yml'
   workflow_dispatch:
 
 jobs:
