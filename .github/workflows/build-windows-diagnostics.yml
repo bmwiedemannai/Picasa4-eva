@@ -12,7 +12,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Qt 6.12 (MSVC 2022 64-bit)
         uses: jurplel/install-qt-action@v4
@@ -105,7 +105,7 @@ jobs:
           Compress-Archive -Path dist-diag/Picasa4-eva-Diagnostics/* -DestinationPath Picasa4-eva-Windows-x64-Diagnostics.zip -Force
 
       - name: Upload Windows Diagnostics Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Picasa4-eva-Windows-x64-Diagnostics
           path: Picasa4-eva-Windows-x64-Diagnostics.zip

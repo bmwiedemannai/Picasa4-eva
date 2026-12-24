@@ -18,7 +18,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install System Build Dependencies
         run: |
@@ -190,7 +190,7 @@ jobs:
           fi
 
       - name: Upload Ubuntu Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Picasa4-eva-Ubuntu-x64.deb
           path: Picasa4-eva-Ubuntu-x64.deb
@@ -198,7 +198,7 @@ jobs:
 
       - name: Create GitHub Release (on Tag)
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: Picasa4-eva-Ubuntu-x64.deb
           generate_release_notes: true
@@ -210,7 +210,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install System Build Dependencies
         run: |

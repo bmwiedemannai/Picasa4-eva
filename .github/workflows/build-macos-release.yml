@@ -12,7 +12,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Ninja
         run: brew install ninja
@@ -73,7 +73,7 @@ jobs:
             Picasa4-eva-macOS.dmg
 
       - name: Upload macOS Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Picasa4-eva-macOS.dmg
           path: Picasa4-eva-macOS.dmg
@@ -81,7 +81,7 @@ jobs:
 
       - name: Create GitHub Release (on Tag)
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: Picasa4-eva-macOS.dmg
           generate_release_notes: true
