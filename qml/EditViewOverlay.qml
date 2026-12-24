@@ -37,6 +37,10 @@ Rectangle {
     // Zoom state
     property bool fitMode: true
     property bool fillMode: false
+    // Session-wide Fit/Fill preference preserved across items (even after free zoom / 1:1).
+    // Intentionally not persisted across app restarts.
+    property bool preferredFillMode: false
+    property bool pendingFillRecenter: false
     property real zoomFactor: 1.0
     property bool hasUserPanned: false
     property bool hasUserZoomed: false
@@ -192,24 +196,35 @@ Rectangle {
         return zoomFactor
     }
 
+    function centerFillViewport() {
+        Qt.callLater(function() {
+            if (!root.fillMode) return
+            canvasFlickable.cancelFlick()
+            canvasFlickable.contentX = Math.max(0, (canvasFlickable.contentWidth - canvasFlickable.width) / 2.0)
+            canvasFlickable.contentY = Math.max(0, (canvasFlickable.contentHeight - canvasFlickable.height) / 2.0)
+        })
+    }
+
     function setFitMode() {
+        preferredFillMode = false
         fitMode = true
         fillMode = false
+        pendingFillRecenter = false
         hasUserPanned = false
         hasUserZoomed = false
+        canvasFlickable.cancelFlick()
         canvasFlickable.contentX = 0
         canvasFlickable.contentY = 0
     }
 
     function setFillMode() {
+        preferredFillMode = true
         fitMode = false
         fillMode = true
+        pendingFillRecenter = false
         hasUserPanned = false
         hasUserZoomed = false
-        Qt.callLater(function() {
-            canvasFlickable.contentX = Math.max(0, (canvasFlickable.contentWidth - canvasFlickable.width) / 2.0)
-            canvasFlickable.contentY = Math.max(0, (canvasFlickable.contentHeight - canvasFlickable.height) / 2.0)
-        })
+        centerFillViewport()
     }
 
     function setOneToOne() {
@@ -263,6 +278,7 @@ Rectangle {
 
         fitMode = false
         fillMode = false
+        pendingFillRecenter = false
         zoomFactor = clampedScale
 
         var newScaledW = srcW * clampedScale
@@ -324,14 +340,17 @@ Rectangle {
             videoPlayer.source = ""
         }
 
+        var prevImageUrl = activeImageUrl
         userRotation = item.rotation ? item.rotation : 0
         undoStack = []
         redoStack = []
-        fitMode = true
-        fillMode = false
+        fitMode = !preferredFillMode
+        fillMode = preferredFillMode
+        pendingFillRecenter = preferredFillMode && !isVideo
         zoomFactor = 1.0
         hasUserPanned = false
         hasUserZoomed = false
+        canvasFlickable.cancelFlick()
         canvasFlickable.contentX = 0
         canvasFlickable.contentY = 0
 
@@ -353,6 +372,10 @@ Rectangle {
 
         metadata = appController.getMediaMetadata(item.fullPath, item.mediaType)
         updateImageUrl()
+        if (pendingFillRecenter && activeImageUrl === prevImageUrl && mainImage.status === Image.Ready) {
+            pendingFillRecenter = false
+            centerFillViewport()
+        }
         preloadNeighbors()
         itemChanged(item)
     }
@@ -1113,10 +1136,10 @@ Rectangle {
                         id: quickThumbUnderlay
                         visible: !root.isVideo && mainImage.status !== Image.Ready && root.currentItem !== null
                         anchors.centerIn: canvasFlickable
-                        width: Math.max(64, canvasFlickable.width - 36)
-                        height: Math.max(64, canvasFlickable.height - 36)
+                        width: root.fillMode ? canvasFlickable.width : Math.max(64, canvasFlickable.width - 36)
+                        height: root.fillMode ? canvasFlickable.height : Math.max(64, canvasFlickable.height - 36)
                         source: (!root.isVideo && root.currentItem && root.currentItem.thumbUrl) ? root.currentItem.thumbUrl : ""
-                        fillMode: Image.PreserveAspectFit
+                        fillMode: root.fillMode ? Image.PreserveAspectCrop : Image.PreserveAspectFit
                         asynchronous: true
                         smooth: true
                         rotation: root.userRotation
@@ -1162,6 +1185,14 @@ Rectangle {
                                     cache: false
                                     smooth: true
                                     fillMode: Image.Stretch
+                                    onStatusChanged: {
+                                        if (status === Image.Ready && root.pendingFillRecenter) {
+                                            root.pendingFillRecenter = false
+                                            if (root.fillMode) {
+                                                root.centerFillViewport()
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
