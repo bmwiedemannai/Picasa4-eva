@@ -1159,8 +1159,8 @@
     </message>
     <message>
         <location filename="../qml/Main.qml" line="1881" />
-        <source>GitHub Repository (Picasa4-eva)</source>
-        <translation>Репозиторій GitHub (Picasa4-eva)</translation>
+        <source>GitHub Repository</source>
+        <translation>Репозиторій GitHub</translation>
     </message>
     <message>
         <location filename="../qml/Main.qml" line="1885" />

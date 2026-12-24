@@ -1952,11 +1952,11 @@ ApplicationWindow {
             Action { text: qsTr("Help Guide"); shortcut: "F1"; onTriggered: helpGuideDialog.open() }
             MenuSeparator {}
             Action {
-                text: qsTr("GitHub Repository (Picasa4-eva)")
+                text: qsTr("GitHub Repository")
                 onTriggered: appController.openExternalUrl("https://github.com/mrcodetastic/Picasa4-eva")
             }
-            MenuSeparator {}
             Action { text: qsTr("Licenses"); onTriggered: licensesDialog.open() }
+            MenuSeparator {}
             Action { text: qsTr("About Picasa 4 (ever)"); onTriggered: aboutDialog.open() }
         }
     }
