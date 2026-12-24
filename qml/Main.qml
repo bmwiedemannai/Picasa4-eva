@@ -84,6 +84,7 @@ ApplicationWindow {
     }
     property string thumbnailCaptionMode: "none" // "none", "datetime", "filename", "resolution", "filesize"
     readonly property bool showCaptions: thumbnailCaptionMode !== "none"
+    property bool showCollectionsScrollbar: false
     property bool settingsReady: false
 
     function formatThumbnailCaption(item, mode) {
@@ -212,6 +213,7 @@ ApplicationWindow {
             fontScale: window.fontScale,
             showCaptions: window.showCaptions,
             thumbnailCaptionMode: window.thumbnailCaptionMode,
+            showCollectionsScrollbar: window.showCollectionsScrollbar,
             windowMaximized: isMax,
             lastCollectionId: window.lastCollectionId ? Number(window.lastCollectionId) : 0,
             anchorCollectionId: (anchor && anchor.collectionId) ? Number(anchor.collectionId) : 0,
@@ -324,6 +326,7 @@ ApplicationWindow {
         scheduleSaveSettings()
     }
     onThumbnailCaptionModeChanged: scheduleSaveSettings()
+    onShowCollectionsScrollbarChanged: scheduleSaveSettings()
     onInspectorTabChanged: scheduleSaveSettings()
     onInspectorPinnedChanged: scheduleSaveSettings()
     onInspectorVisibleChanged: {
@@ -375,6 +378,8 @@ ApplicationWindow {
             } else if (s.showCaptions !== undefined) {
                 window.thumbnailCaptionMode = s.showCaptions ? "datetime" : "none"
             }
+            if (s.showCollectionsScrollbar !== undefined)
+                window.showCollectionsScrollbar = !!s.showCollectionsScrollbar
             if (s.thumbSize !== undefined)
                 window.thumbZoomValue = Math.max(110, Math.min(320, s.thumbSize))
             if (s.lastCollectionId !== undefined && s.lastCollectionId > 0) {
@@ -1847,6 +1852,12 @@ ApplicationWindow {
                 }
             }
             MenuSeparator {}
+            Action {
+                text: qsTr("Collections Scrollbar")
+                checkable: true
+                checked: window.showCollectionsScrollbar
+                onTriggered: window.showCollectionsScrollbar = checked
+            }
             Menu {
                 title: qsTr("Interface Font Size")
                 Action {
@@ -2335,6 +2346,31 @@ ApplicationWindow {
                 activeFocusOnTab: true
                 KeyNavigation.backtab: searchBox
 
+                ScrollBar.vertical: ScrollBar {
+                    id: collectionScrollBar
+                    implicitWidth: 16
+                    minimumSize: 0.08
+                    leftPadding: 2
+                    rightPadding: 2
+                    topPadding: 2
+                    bottomPadding: 2
+                    policy: window.showCollectionsScrollbar ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+
+                    background: Rectangle {
+                        implicitWidth: 16
+                        color: "#dce1e8"
+                    }
+
+                    contentItem: Rectangle {
+                        implicitWidth: 12
+                        radius: 6
+                        color: collectionScrollBar.size >= 1.0
+                               ? "#94a3b8"
+                               : (collectionScrollBar.pressed ? "#334155"
+                                  : (collectionScrollBar.hovered ? "#475569" : "#64748b"))
+                    }
+                }
+
                 onActiveFocusChanged: {
                     if (activeFocus) {
                         var idx = window.lastCollectionId > 0
@@ -2405,7 +2441,7 @@ ApplicationWindow {
 
                 delegate: Item {
                     id: sidebarRow
-                    width: collectionList.width
+                    width: collectionList.width - (window.showCollectionsScrollbar ? collectionScrollBar.width : 0)
                     height: model.isSection
                             ? (model.isYearHeader ? Math.round(32 * window.fontScale) : Math.round(36 * window.fontScale))
                             : Math.round(30 * window.fontScale)
