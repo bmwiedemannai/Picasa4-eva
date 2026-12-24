@@ -2340,36 +2340,14 @@ ApplicationWindow {
 
             ListView {
                 id: collectionList
-                anchors.fill: parent
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                anchors.left: parent.left
+                anchors.right: window.showCollectionsScrollbar ? collectionScrollBar.left : parent.right
                 clip: true
                 model: appController.collectionModel
                 activeFocusOnTab: true
                 KeyNavigation.backtab: searchBox
-
-                ScrollBar.vertical: ScrollBar {
-                    id: collectionScrollBar
-                    implicitWidth: 16
-                    minimumSize: 0.08
-                    leftPadding: 2
-                    rightPadding: 2
-                    topPadding: 2
-                    bottomPadding: 2
-                    policy: window.showCollectionsScrollbar ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
-
-                    background: Rectangle {
-                        implicitWidth: 16
-                        color: "#dce1e8"
-                    }
-
-                    contentItem: Rectangle {
-                        implicitWidth: 12
-                        radius: 6
-                        color: collectionScrollBar.size >= 1.0
-                               ? "#94a3b8"
-                               : (collectionScrollBar.pressed ? "#334155"
-                                  : (collectionScrollBar.hovered ? "#475569" : "#64748b"))
-                    }
-                }
 
                 onActiveFocusChanged: {
                     if (activeFocus) {
@@ -2441,7 +2419,7 @@ ApplicationWindow {
 
                 delegate: Item {
                     id: sidebarRow
-                    width: collectionList.width - (window.showCollectionsScrollbar ? collectionScrollBar.width : 0)
+                    width: collectionList.width
                     height: model.isSection
                             ? (model.isYearHeader ? Math.round(32 * window.fontScale) : Math.round(36 * window.fontScale))
                             : Math.round(30 * window.fontScale)
@@ -2638,6 +2616,109 @@ ApplicationWindow {
                                 galleryView.scrollToCollection(model.collectionId)
                             }
                         }
+                    }
+                }
+            }
+
+            // Custom Vertical Scrollbar matching galleryScrollBar style
+            Item {
+                id: collectionScrollBar
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                anchors.right: parent.right
+                width: 16
+                visible: window.showCollectionsScrollbar
+                z: 8
+
+                property bool dragging: false
+                property real dragStartMouseY: 0.0
+                property real dragStartThumbY: 0.0
+
+                readonly property real heightRatio: collectionList.visibleArea.heightRatio
+                readonly property real yPosition: collectionList.visibleArea.yPosition
+                readonly property bool scrollable: heightRatio < 0.9999
+                readonly property real trackTop: 2
+                readonly property real trackHeight: Math.max(1, height - 4)
+                readonly property real thumbHeight: scrollable
+                    ? Math.max(Math.round(trackHeight * 0.08),
+                               Math.min(trackHeight, Math.round(trackHeight * heightRatio)))
+                    : trackHeight
+                readonly property real maxThumbOffset: Math.max(0, trackHeight - thumbHeight)
+                readonly property real scrollProgress: {
+                    if (!scrollable) return 0.0
+                    var maxPos = 1.0 - heightRatio
+                    if (maxPos <= 0) return 0.0
+                    return Math.max(0.0, Math.min(1.0, yPosition / maxPos))
+                }
+                readonly property real thumbY: trackTop + Math.round(scrollProgress * maxThumbOffset)
+
+                Rectangle {
+                    anchors.fill: parent
+                    color: "#dce1e8"
+                }
+
+                Rectangle {
+                    id: collectionScrollThumb
+                    x: 2
+                    y: collectionScrollBar.thumbY
+                    width: parent.width - 4
+                    height: collectionScrollBar.thumbHeight
+                    radius: 6
+                    color: !collectionScrollBar.scrollable
+                           ? "#94a3b8"
+                           : (collectionScrollBar.dragging
+                              ? "#334155"
+                              : (collectionScrollBarMouseArea.containsMouse ? "#475569" : "#64748b"))
+                }
+
+                MouseArea {
+                    id: collectionScrollBarMouseArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    acceptedButtons: Qt.LeftButton
+
+                    function applyThumbY(newThumbTop) {
+                        if (!collectionScrollBar.scrollable) return
+                        var maxOff = collectionScrollBar.maxThumbOffset
+                        if (maxOff <= 0) return
+                        var clampedOff = Math.max(0, Math.min(newThumbTop - collectionScrollBar.trackTop, maxOff))
+                        var progress = clampedOff / maxOff
+                        var maxContentY = Math.max(0, collectionList.contentHeight - collectionList.height)
+                        collectionList.cancelFlick()
+                        collectionList.contentY = collectionList.originY + progress * maxContentY
+                    }
+
+                    onPressed: function(mouse) {
+                        if (!collectionScrollBar.scrollable) return
+                        collectionList.cancelFlick()
+                        collectionList.forceActiveFocus()
+                        if (mouse.y >= collectionScrollThumb.y && mouse.y <= collectionScrollThumb.y + collectionScrollThumb.height) {
+                            collectionScrollBar.dragging = true
+                            collectionScrollBar.dragStartMouseY = mouse.y
+                            collectionScrollBar.dragStartThumbY = collectionScrollThumb.y
+                        } else {
+                            collectionScrollBar.dragging = true
+                            var targetTop = mouse.y - collectionScrollBar.thumbHeight / 2
+                            var clampedTarget = Math.max(collectionScrollBar.trackTop,
+                                                         Math.min(targetTop, collectionScrollBar.trackTop + collectionScrollBar.maxThumbOffset))
+                            applyThumbY(clampedTarget)
+                            collectionScrollBar.dragStartMouseY = mouse.y
+                            collectionScrollBar.dragStartThumbY = clampedTarget
+                        }
+                    }
+
+                    onPositionChanged: function(mouse) {
+                        if (!collectionScrollBar.dragging) return
+                        var delta = mouse.y - collectionScrollBar.dragStartMouseY
+                        applyThumbY(collectionScrollBar.dragStartThumbY + delta)
+                    }
+
+                    onReleased: {
+                        collectionScrollBar.dragging = false
+                    }
+
+                    onCanceled: {
+                        collectionScrollBar.dragging = false
                     }
                 }
             }
